@@ -64,6 +64,8 @@ final class SceneRenderGraphRenderer {
     let graph: SceneRenderGraph
     /// Whether encode needs the layer's placement; working it out costs a little per frame.
     let usesLayerPlacement: Bool
+    /// See `SceneRenderGraph.dependsOnInputAlone`.
+    let dependsOnInputAlone: Bool
     private let device: MTLDevice
     private let pool: SceneTexturePool?
     /// Targets that every frame starts by overwriting completely and that are not the output,
@@ -134,6 +136,7 @@ final class SceneRenderGraphRenderer {
         pool: SceneTexturePool? = nil
     ) throws {
         self.graph = graph
+        dependsOnInputAlone = graph.dependsOnInputAlone
         usesLayerPlacement = graph.uses(.layerFromCanvas) || graph.uses(.canvasFromLayer) || graph
             .uses(.screenFromLayer)
         self.device = device

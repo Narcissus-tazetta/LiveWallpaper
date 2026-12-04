@@ -487,6 +487,13 @@ extension SceneRenderer {
             .contains { $0.draw?.skeleton != nil || $0.draw?.skeletonID != nil } == true
     }
 
+    /// Whether `source` is a layer's own image, text or artwork. Each is made anew when it
+    /// changes and never drawn into afterwards, so the same texture means the same pixels.
+    private func holdsStillPicture(_ layer: SceneLayer, source: MTLTexture) -> Bool {
+        source === textures[layer.imageFile] || source === textTextures[layer.id]?.texture
+            || source === mediaArtworkTextures[layer.id]
+    }
+
     /// Runs `effects` over `source` into targets of the given size.
     private func encodeEffects(
         _ effects: [SceneEffect], on source: MTLTexture, layer: SceneLayer, width: Int, height: Int,
@@ -510,6 +517,9 @@ extension SceneRenderer {
         let startsWithLayerTarget = (standardEffectCount % 2 != 0)
 
         var currentIsStraight = false
+        // nil once the picture may differ from one frame to the next for reasons
+        // `UnchangedGraphOutput` does not record.
+        var currentVersion: Int? = holdsStillPicture(layer, source: source) ? 0 : nil
         for (index, effect) in effects.enumerated() {
             if let graph = graphRenderers[effect.id] {
                 let picture = current
@@ -521,6 +531,22 @@ extension SceneRenderer {
                     && closingLoopFade(graph, frame: input) == nil
                     && closingLoopFade(next!, frame: input) == nil
                 currentIsStraight = leavesStraight
+                // A loop fade mixes in a later time, so its picture follows the clock.
+                let drawnFrom = currentVersion.flatMap { version in
+                    graph.dependsOnInputAlone && closingLoopFade(graph, frame: input) == nil
+                        ? UnchangedGraphOutput.Source(
+                            renderer: graph, input: picture, inputVersion: version,
+                            values: effect.values, inputIsStraight: inputIsStraight,
+                            leavesStraight: leavesStraight
+                        ) : nil
+                }
+                if let drawnFrom, let kept = unchangedGraphOutputs[effect.id],
+                   kept.source == drawnFrom
+                {
+                    current = kept.output
+                    currentVersion = kept.version
+                    continue
+                }
                 current = try encodeClosingLoop(
                     graph,
                     id: effect.id,
@@ -546,8 +572,19 @@ extension SceneRenderer {
                         commandBuffer: commandBuffer
                     )
                 }
+                if let drawnFrom {
+                    graphOutputVersion += 1
+                    unchangedGraphOutputs[effect.id] = UnchangedGraphOutput(
+                        source: drawnFrom, output: current, version: graphOutputVersion
+                    )
+                    currentVersion = graphOutputVersion
+                } else {
+                    unchangedGraphOutputs[effect.id] = nil
+                    currentVersion = nil
+                }
                 continue
             }
+            currentVersion = nil
             let isLayerTarget = startsWithLayerTarget ? (standardIndex % 2 == 0) :
                 (standardIndex % 2 != 0)
             let destination = isLayerTarget ? layerTarget! : scratchTarget!
