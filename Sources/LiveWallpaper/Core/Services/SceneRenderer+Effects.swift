@@ -410,12 +410,9 @@ extension SceneRenderer {
         commandBuffer: MTLCommandBuffer,
         encode: (Double) throws -> MTLTexture
     ) throws -> MTLTexture {
-        guard let loop = bakedLoop(input), graph.graph.uses(.time), !graph.graph.uses(.frameTime),
-              !graph.graph.carriesFrames
+        guard let (elapsed, fade) = closingLoopFade(graph, frame: input)
         else { return try encode(input.time) }
-        let fade = min(Self.loopFadeSeconds, loop / 4)
-        let elapsed = SceneLoopTiming.timeInLoop(input.time, loop: loop)
-        guard elapsed < fade else { return try encode(input.time) }
+        let loop = bakedLoop(input)!
         let laterPicture = try encode(input.time + loop)
         var targets = loopFadeTargets[id]
         if targets
@@ -461,6 +458,19 @@ extension SceneRenderer {
         return faded
     }
 
+    /// Where the frame is in `encodeClosingLoop`'s fade, nil when it draws the graph once.
+    private func closingLoopFade(
+        _ graph: SceneRenderGraphRenderer,
+        frame input: SceneFrameInput
+    ) -> (elapsed: Double, fade: Double)? {
+        guard let loop = bakedLoop(input), graph.graph.uses(.time), !graph.graph.uses(.frameTime),
+              !graph.graph.carriesFrames
+        else { return nil }
+        let fade = min(Self.loopFadeSeconds, loop / 4)
+        let elapsed = SceneLoopTiming.timeInLoop(input.time, loop: loop)
+        return elapsed < fade ? (elapsed, fade) : nil
+    }
+
     private func loopFadePipeline(_ format: MTLPixelFormat) throws -> MTLRenderPipelineState {
         if let state = loopFadePipelines[format.rawValue] { return state }
         let descriptor = MTLRenderPipelineDescriptor()
@@ -499,9 +509,18 @@ extension SceneRenderer {
         var standardIndex = 0
         let startsWithLayerTarget = (standardEffectCount % 2 != 0)
 
-        for effect in effects {
+        var currentIsStraight = false
+        for (index, effect) in effects.enumerated() {
             if let graph = graphRenderers[effect.id] {
                 let picture = current
+                let inputIsStraight = currentIsStraight
+                // The fade mixes premultiplied pictures, so a fading graph keeps its conversions.
+                let next = index + 1 < effects.count ? graphRenderers[effects[index + 1].id] : nil
+                let leavesStraight = graph.closesWithPremultiply
+                    && next?.opensWithUnpremultiply == true
+                    && closingLoopFade(graph, frame: input) == nil
+                    && closingLoopFade(next!, frame: input) == nil
+                currentIsStraight = leavesStraight
                 current = try encodeClosingLoop(
                     graph,
                     id: effect.id,
@@ -522,6 +541,8 @@ extension SceneRenderer {
                         pointerPresses: input.pointerPresses,
                         parallax: input.parallax,
                         background: canvasSource ?? blackTexture,
+                        inputIsStraight: inputIsStraight,
+                        leavesStraight: leavesStraight,
                         commandBuffer: commandBuffer
                     )
                 }
