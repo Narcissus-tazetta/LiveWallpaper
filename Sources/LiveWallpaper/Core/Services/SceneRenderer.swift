@@ -114,8 +114,9 @@ struct UnchangedGraphOutput {
 /// so every blend mode can read what is below it on any GPU (no framebuffer fetch).
 /// The same code renders the live wallpaper, the editor preview and the baked video.
 ///
-/// Not tied to the main thread: baking creates its own instance on a background task.
-/// An instance must stay on the thread that uses it.
+/// Not tied to the main thread: baking creates its own instance on a background task, and
+/// the wallpaper builds its instances in the background and hands them to the main thread.
+/// An instance is used from one thread at a time.
 final class SceneRenderer {
     enum RendererError: LocalizedError {
         case metalUnavailable

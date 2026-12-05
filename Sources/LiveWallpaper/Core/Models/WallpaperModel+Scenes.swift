@@ -1665,6 +1665,8 @@ extension WallpaperModel {
                     guard let self, sceneSoundPlayer.key == path else { return }
                     sceneSoundPlayer.setScriptedSounds(states)
                 }
+                // Cursor tracking asks the shown scene whether it follows the cursor.
+                view.sceneDidAppear = { [weak self] in self?.refreshCursorEffects() }
             } catch {
                 AppLog.windowRefresh
                     .error("scene show failed: \(error.localizedDescription, privacy: .public)")
