@@ -146,6 +146,37 @@ final class ScreenSaverInstallerTests: XCTestCase {
         XCTAssertNil((restored["AllSpacesAndDisplays"] as? [String: Any])?["Idle"])
     }
 
+    /// Every launch installs again; with nothing to change it must not rewrite the Store,
+    /// since writing it restarts WallpaperAgent.
+    func testInstallingTheSameBuildAgainLeavesTheStoreAsItIs() throws {
+        let installer = try installer(bundled: makeBundledSaver(buildID: "A"))
+        try installer.install()
+        let written = try Data(contentsOf: installer.wallpaperStoreURL)
+
+        try installer.install()
+        XCTAssertEqual(try Data(contentsOf: installer.wallpaperStoreURL), written)
+    }
+
+    func testInstallingAgainSelectsTheSaverWhereTheUserPickedAnotherOne() throws {
+        let installer = try installer(bundled: makeBundledSaver(buildID: "A"))
+        try installer.install()
+        var store = try readStore(installer)
+        var space = try XCTUnwrap((store["Spaces"] as? [String: Any])?["S2"] as? [String: Any])
+        var state = try XCTUnwrap(space["Default"] as? [String: Any])
+        state["Idle"] = Self.idle(provider: "other")
+        space["Default"] = state
+        var spaces = try XCTUnwrap(store["Spaces"] as? [String: Any])
+        spaces["S2"] = space
+        store["Spaces"] = spaces
+        try writeStore(store, to: installer)
+
+        try installer.install()
+        XCTAssertEqual(
+            idleProvider(try readStore(installer), ["Spaces", "S2", "Default"]),
+            ScreenSaverSelection.provider
+        )
+    }
+
     /// The lock screen sync can leave every state `linked`, with no Idle surface.
     func testLinkedStatesGetAScreenSaverAndKeepTheirWallpaper() throws {
         let installer = try installer(bundled: makeBundledSaver(buildID: "A"))

@@ -88,6 +88,26 @@ enum ScreenSaverSelection {
         return changed
     }
 
+    /// Whether `select` has nothing to do: every surface with a screen saver shows this
+    /// saver and no linked surface is left to split.
+    static func isSelectedEverywhere(saverURL: URL, in store: [String: Any]) -> Bool {
+        var selected = 0
+        for path in statePaths(in: store) {
+            guard let state = value(at: path, in: store) as? [String: Any] else {
+                continue
+            }
+            if let idle = state["Idle"] as? [String: Any] {
+                guard isSaver(idle, saverURL: saverURL) else {
+                    return false
+                }
+                selected += 1
+            } else if state["Type"] as? String == "linked", state["Linked"] is [String: Any] {
+                return false
+            }
+        }
+        return selected > 0
+    }
+
     static func selectedCount(saverURL: URL, in store: [String: Any]) -> Int {
         statePaths(in: store).filter { path in
             guard let idle =
