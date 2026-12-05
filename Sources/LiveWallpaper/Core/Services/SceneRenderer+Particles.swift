@@ -278,6 +278,8 @@ extension SceneRenderer {
             throw RendererError.textureAllocationFailed
         }
         defer { encoder.endEncoding() }
+        var low = SIMD2<Float>(repeating: .infinity), high = SIMD2<Float>(repeating: -.infinity)
+        defer { particleBounds[layer.id] = (low, high) }
         guard let simulator = particleSimulators[layer.id] else { return target }
         let toCanvas = particleLocalToCanvas(currentTransform(layerID: layer.id) ?? layer.transform)
         let wide = format == .rgba16Float
@@ -290,6 +292,22 @@ extension SceneRenderer {
             }
             let instances = node.instances(aspect: aspect)
             guard !instances.isEmpty else { return }
+            // The corners particle_system_vertex places, in the target's UV.
+            for instance in instances {
+                let center = instance.center, right = instance.right * 0.5, up = instance.up * 0.5
+                for local in [
+                    center - right - up,
+                    center + right - up,
+                    center - right + up,
+                    center + right + up
+                ] {
+                    let uv = SIMD2(toCanvas.columns.2.x, toCanvas.columns.2.y)
+                        + SIMD2(toCanvas.columns.0.x, toCanvas.columns.0.y) * local.x
+                        + SIMD2(toCanvas.columns.1.x, toCanvas.columns.1.y) * local.y
+                    low = simd_min(low, uv)
+                    high = simd_max(high, uv)
+                }
+            }
             let buffer = try particleInstanceBuffers.upload(instances, device: device)
             let normal = system.refraction?.normalFile.flatMap { particleTextures[$0] }
             var uniforms = ParticleSystemUniforms(

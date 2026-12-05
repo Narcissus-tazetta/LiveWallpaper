@@ -269,6 +269,9 @@ final class SceneRenderer {
     var usedEffectScratchSizes: Set<SIMD2<Int>> = []
     var captureTargets: [UUID: MTLTexture] = [:]
     var particleTargets: [UUID: MTLTexture] = [:]
+    /// The texture UV box the sprites drawn into each particle target last covered; the
+    /// rest of the target is clear.
+    var particleBounds: [UUID: (low: SIMD2<Float>, high: SIMD2<Float>)] = [:]
     var particleSimulators: [UUID: SceneParticleSimulator] = [:]
     var particleInstanceBuffers = SceneParticleInstanceBuffers()
     /// The input time the simulators last advanced to.
