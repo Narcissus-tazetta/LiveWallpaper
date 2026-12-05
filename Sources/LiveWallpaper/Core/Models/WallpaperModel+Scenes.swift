@@ -1608,6 +1608,11 @@ extension WallpaperModel {
         let cursorReacts = !(processInfo.isLowPowerModeEnabled
             || processInfo.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue
             || batteryReduceLoadActive)
+        var listening: Set<String> = []
+        defer {
+            sceneSilenceListeningDisplayIDs = listening
+            updateSceneSilenceWatch()
+        }
         for view in playerViews {
             guard let window = view.window,
                   let displayID = displayIDByWindow[ObjectIdentifier(window)],
@@ -1628,9 +1633,11 @@ extension WallpaperModel {
             // Scripts decide when some sounds start and how loud they are, and only a live scene
             // runs them.
             let scriptsDriveSound = audioEnabled && document.soundsNeedScripts
-            let listens = SceneSoundReaction.isEnabled(videoPath: path)
+            let listens = SceneSoundReaction.isEnabled(videoPath: path) && document.usesAudio
+            if listens { listening.insert(displayID) }
             guard Self.drawsSceneLive(
-                document, listensToAudio: listens, cursorReacts: cursorReacts,
+                document, listensToAudio: listens && isSceneSoundAudible,
+                cursorReacts: cursorReacts,
                 isStale: isStale, scriptsDriveSound: scriptsDriveSound
             ) else {
                 if view.isShowingScene {
