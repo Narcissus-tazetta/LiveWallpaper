@@ -1218,6 +1218,10 @@ extension WallpaperModel {
     }
 
     func cancelSceneBake(path: String) {
+        // A bake stopped before it finished leaves this version free to bake again.
+        if sceneBakeWorkItems[path] != nil || scenesBakeRunning.contains(path) {
+            shownSceneBakeAttempts.remove(shownSceneBakeAttempt(path: path))
+        }
         sceneBakingTimesOfDay[path] = nil
         sceneBakeWorkItems.removeValue(forKey: path)?.cancel()
         sceneBakeTasks.removeValue(forKey: path)?.cancel()
@@ -1238,6 +1242,9 @@ extension WallpaperModel {
         sceneBakeGenerations[path] = generation
         sceneBakingTimesOfDay[path] = timeOfDay
         scenesBakeRunning.insert(path)
+        // The scene stays marked out of date until the hand-over after the bake; a refresh
+        // in between must not take this version for one the desktop has not baked yet.
+        shownSceneBakeAttempts.insert(shownSceneBakeAttempt(path: path))
         AppLog.windowRefresh.info(
             "scene bake start path=\(path, privacy: .public), quality=\(bakeQuality.rawValue, privacy: .public)"
         )
@@ -1551,13 +1558,18 @@ extension WallpaperModel {
         isAnimated && !isOnBattery && !isBaking && !hasFailed && !alreadyTried
     }
 
-    private func bakeShownSceneIfNeeded(path: String, document: SceneDocument) {
+    /// One bake per saved version of a scene: the scene file's modification date.
+    private func shownSceneBakeAttempt(path: String) -> String {
         let sceneFile = SceneStore.folderURL(forVideoPath: path)
             .appendingPathComponent(SceneStore.documentFileName)
         let modified = (try? FileManager.default.attributesOfItem(atPath: sceneFile.path))?[
             .modificationDate
         ] as? Date
-        let attempt = "\(path)|\(modified?.timeIntervalSinceReferenceDate ?? 0)"
+        return "\(path)|\(modified?.timeIntervalSinceReferenceDate ?? 0)"
+    }
+
+    private func bakeShownSceneIfNeeded(path: String, document: SceneDocument) {
+        let attempt = shownSceneBakeAttempt(path: path)
         guard Self.shouldBakeShownScene(
             isAnimated: document.isAnimated,
             isOnBattery: isOnBatteryPower,
