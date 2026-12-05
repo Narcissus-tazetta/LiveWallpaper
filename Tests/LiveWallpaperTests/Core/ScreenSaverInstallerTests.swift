@@ -172,7 +172,7 @@ final class ScreenSaverInstallerTests: XCTestCase {
 
         try installer.install()
         XCTAssertEqual(
-            idleProvider(try readStore(installer), ["Spaces", "S2", "Default"]),
+            try idleProvider(readStore(installer), ["Spaces", "S2", "Default"]),
             ScreenSaverSelection.provider
         )
     }
