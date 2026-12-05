@@ -211,6 +211,24 @@ struct SceneRenderGraph: Codable, Equatable {
     func uses(_ value: UniformUpdate.Value) -> Bool {
         uses { $0 == value }
     }
+
+    /// Whether the picture depends only on the input, the effect's values and the graph's own
+    /// images: nothing that moves with the clock, the cursor, the sound, the layer's placement
+    /// or the canvas below, and nothing carried over from earlier frames.
+    var dependsOnInputAlone: Bool {
+        let followsTheFrame = uses { value in
+            switch value {
+            case .effectValue, .texelSize, .texelOffsets, .textureSize, .mipLevels, .screen:
+                return false
+            default:
+                return true
+            }
+        }
+        return !followsTheFrame && !readsBackground && !carriesFrames && !passes.contains { pass in
+            pass.draw.map { $0.dynamic != nil || $0.skeleton != nil || $0.skeletonID != nil }
+                ?? false
+        }
+    }
 }
 
 /// The material of model layers scripts make, drawn straight onto the canvas.

@@ -64,12 +64,23 @@ final class SceneRenderGraphRenderer {
     let graph: SceneRenderGraph
     /// Whether encode needs the layer's placement; working it out costs a little per frame.
     let usesLayerPlacement: Bool
+    /// See `SceneRenderGraph.dependsOnInputAlone`.
+    let dependsOnInputAlone: Bool
     private let device: MTLDevice
     private let pool: SceneTexturePool?
     /// Targets that every frame starts by overwriting completely and that are not the output,
     /// so no content survives between frames and they can be lent out for the encode only.
     private let transientTargets: [SceneRenderGraph.Target]
     private let rigs: SceneSkeletonRegistry
+    /// See `SceneRenderGraph.opensWithUnpremultiply`; `straightInputDraw` replaces the first pass.
+    let opensWithUnpremultiply: Bool
+    /// See `SceneRenderGraph.premultipliedSource`.
+    private let premultipliedSource: String?
+    var closesWithPremultiply: Bool {
+        premultipliedSource != nil
+    }
+
+    private var straightInputDraw: CompiledDraw?
     private var draws: [Int: CompiledDraw] = [:]
     private var targets: [String: MTLTexture] = [:]
     private var size: SIMD2<Int>?
@@ -125,6 +136,7 @@ final class SceneRenderGraphRenderer {
         pool: SceneTexturePool? = nil
     ) throws {
         self.graph = graph
+        dependsOnInputAlone = graph.dependsOnInputAlone
         usesLayerPlacement = graph.uses(.layerFromCanvas) || graph.uses(.canvasFromLayer) || graph
             .uses(.screenFromLayer)
         self.device = device
@@ -132,109 +144,125 @@ final class SceneRenderGraphRenderer {
         let transient = pool == nil ? [] : graph.transientTargetNames()
         transientTargets = graph.targets.filter { transient.contains($0.name) }
         self.rigs = try rigs ?? SceneSkeletonRegistry()
+        opensWithUnpremultiply = graph.opensWithUnpremultiply
+        premultipliedSource = graph.premultipliedSource
         try validate()
         for (index, pass) in graph.passes.enumerated() {
             guard let draw = pass.draw else { continue }
-            let descriptor = MTLRenderPipelineDescriptor()
-            let vertex = try device.makeLibrary(source: draw.vertex.source, options: nil)
-            let fragment = try device.makeLibrary(source: draw.fragment.source, options: nil)
-            guard let vertexFunction = vertex.makeFunction(name: draw.vertex.entryPoint),
-                  let fragmentFunction = fragment.makeFunction(name: draw.fragment.entryPoint)
-            else { throw GraphError(detail: "pass \(index) entry point is missing") }
-            descriptor.vertexFunction = vertexFunction
-            descriptor.fragmentFunction = fragmentFunction
-            descriptor.colorAttachments[0]
-                .pixelFormat = pixelFormat(graph.targets.first { $0.name == pass.target }!.format)
-            if draw.writesAlpha == false {
-                descriptor.colorAttachments[0].writeMask = [.red, .green, .blue]
+            draws[index] = try compile(draw, index: index, target: pass.target)
+            if index == 0, opensWithUnpremultiply {
+                var straight = draw
+                straight.vertex.source = SceneRenderGraph.straightRoundTripSource
+                straight.fragment.source = SceneRenderGraph.straightRoundTripSource
+                straightInputDraw = try compile(straight, index: index, target: pass.target)
             }
-            if let blend = draw.blend {
-                let attachment = descriptor.colorAttachments[0]!
-                attachment.isBlendingEnabled = true
-                let weighted = blend == .alphaAdditive || blend == .alphaOver
-                let source: MTLBlendFactor = weighted ? .sourceAlpha : .one
-                attachment.sourceRGBBlendFactor = source
-                attachment.sourceAlphaBlendFactor = source
-                let destination: MTLBlendFactor = blend == .sourceOver || blend == .alphaOver ?
-                    .oneMinusSourceAlpha : .one
-                attachment.destinationRGBBlendFactor = destination
-                attachment.destinationAlphaBlendFactor = destination
-                if blend == .maximum {
-                    attachment.rgbBlendOperation = .max
-                    attachment.alphaBlendOperation = .max
-                }
+        }
+    }
+
+    private func compile(
+        _ draw: SceneRenderGraph.Draw,
+        index: Int,
+        target: String
+    ) throws -> CompiledDraw {
+        let descriptor = MTLRenderPipelineDescriptor()
+        let vertex = try device.makeLibrary(source: draw.vertex.source, options: nil)
+        let fragment = try device.makeLibrary(source: draw.fragment.source, options: nil)
+        guard let vertexFunction = vertex.makeFunction(name: draw.vertex.entryPoint),
+              let fragmentFunction = fragment.makeFunction(name: draw.fragment.entryPoint)
+        else { throw GraphError(detail: "pass \(index) entry point is missing") }
+        descriptor.vertexFunction = vertexFunction
+        descriptor.fragmentFunction = fragmentFunction
+        descriptor.colorAttachments[0]
+            .pixelFormat = pixelFormat(graph.targets.first { $0.name == target }!.format)
+        if draw.writesAlpha == false {
+            descriptor.colorAttachments[0].writeMask = [.red, .green, .blue]
+        }
+        if let blend = draw.blend {
+            let attachment = descriptor.colorAttachments[0]!
+            attachment.isBlendingEnabled = true
+            let weighted = blend == .alphaAdditive || blend == .alphaOver
+            let source: MTLBlendFactor = weighted ? .sourceAlpha : .one
+            attachment.sourceRGBBlendFactor = source
+            attachment.sourceAlphaBlendFactor = source
+            let destination: MTLBlendFactor = blend == .sourceOver || blend == .alphaOver ?
+                .oneMinusSourceAlpha : .one
+            attachment.destinationRGBBlendFactor = destination
+            attachment.destinationAlphaBlendFactor = destination
+            if blend == .maximum {
+                attachment.rgbBlendOperation = .max
+                attachment.alphaBlendOperation = .max
             }
-            let layout = MTLVertexDescriptor()
-            for attribute in draw.attributes {
-                layout.attributes[attribute.location].format = vertexFormat(attribute.format)
-                layout.attributes[attribute.location].offset = attribute.offset
-                layout.attributes[attribute.location].bufferIndex = 1
-            }
-            layout.layouts[1].stride = draw.vertexStride
-            descriptor.vertexDescriptor = layout
-            guard let vertices = draw.dynamic != nil
-                ? device.makeBuffer(length: 16, options: .storageModeShared)
-                : draw.vertices.withUnsafeBytes({ bytes in
-                    device.makeBuffer(
-                        bytes: bytes.baseAddress!,
-                        length: bytes.count,
-                        options: .storageModeShared
-                    )
-                })
-            else { throw GraphError(detail: "pass \(index) vertex allocation failed") }
-            func samplers(_ textures: [SceneRenderGraph.Texture]) throws -> [MTLSamplerState] {
-                try textures.map { texture in
-                    let sampler = MTLSamplerDescriptor()
-                    sampler.minFilter = texture.linear ? .linear : .nearest
-                    sampler.magFilter = texture.linear ? .linear : .nearest
-                    sampler.sAddressMode = texture.repeats ? .repeat : .clampToEdge
-                    sampler.tAddressMode = sampler.sAddressMode
-                    guard let state = device.makeSamplerState(descriptor: sampler) else {
-                        throw GraphError(detail: "pass \(index) sampler allocation failed")
-                    }
-                    return state
-                }
-            }
-            let commands = try (draw.commands ?? []).map { command in
-                let textures = command.textures ?? draw.textures
-                return try CompiledCommand(
-                    firstIndex: command.firstIndex,
-                    indexCount: command.indexCount,
-                    textures: textures,
-                    samplers: samplers(textures),
-                    fragmentUniforms: command.fragmentUniforms.map(makeBuffer)
+        }
+        let layout = MTLVertexDescriptor()
+        for attribute in draw.attributes {
+            layout.attributes[attribute.location].format = vertexFormat(attribute.format)
+            layout.attributes[attribute.location].offset = attribute.offset
+            layout.attributes[attribute.location].bufferIndex = 1
+        }
+        layout.layouts[1].stride = draw.vertexStride
+        descriptor.vertexDescriptor = layout
+        guard let vertices = draw.dynamic != nil
+            ? device.makeBuffer(length: 16, options: .storageModeShared)
+            : draw.vertices.withUnsafeBytes({ bytes in
+                device.makeBuffer(
+                    bytes: bytes.baseAddress!,
+                    length: bytes.count,
+                    options: .storageModeShared
                 )
-            }
-            var dynamicBuffers: [MTLBuffer] = []
-            if let dynamic = draw.dynamic {
-                let bytesPerQuad = SceneMeshFrame.floatsPerQuad * MemoryLayout<Float>.stride
-                let capacityInBytes = dynamic.capacity * bytesPerQuad
-                for _ in 0 ..< 3 {
-                    guard let buf = device.makeBuffer(
-                        length: capacityInBytes,
-                        options: .storageModeShared
-                    ) else {
-                        throw GraphError(
-                            detail: "pass \(index) dynamic vertex buffer allocation failed"
-                        )
-                    }
-                    dynamicBuffers.append(buf)
+            })
+        else { throw GraphError(detail: "pass \(index) vertex allocation failed") }
+        func samplers(_ textures: [SceneRenderGraph.Texture]) throws -> [MTLSamplerState] {
+            try textures.map { texture in
+                let sampler = MTLSamplerDescriptor()
+                sampler.minFilter = texture.linear ? .linear : .nearest
+                sampler.magFilter = texture.linear ? .linear : .nearest
+                sampler.sAddressMode = texture.repeats ? .repeat : .clampToEdge
+                sampler.tAddressMode = sampler.sAddressMode
+                guard let state = device.makeSamplerState(descriptor: sampler) else {
+                    throw GraphError(detail: "pass \(index) sampler allocation failed")
                 }
+                return state
             }
-            draws[index] = try CompiledDraw(
-                pipeline: device.makeRenderPipelineState(descriptor: descriptor),
-                vertices: vertices,
-                samplers: samplers(draw.textures),
-                vertexUniforms: staticUniforms(draw.vertex),
-                fragmentUniforms: staticUniforms(draw.fragment),
-                indices: draw.dynamic.map { try makeBuffer(Self.quadIndices($0.capacity)) }
-                    ?? draw.indices.map { try makeBuffer($0) },
-                skeleton: skeletonEvaluator(draw),
-                commands: commands,
-                materialSamplers: (draw.dynamic?.materials ?? [:]).mapValues(samplers),
-                dynamicVertexBuffers: dynamicBuffers
+        }
+        let commands = try (draw.commands ?? []).map { command in
+            let textures = command.textures ?? draw.textures
+            return try CompiledCommand(
+                firstIndex: command.firstIndex,
+                indexCount: command.indexCount,
+                textures: textures,
+                samplers: samplers(textures),
+                fragmentUniforms: command.fragmentUniforms.map(makeBuffer)
             )
         }
+        var dynamicBuffers: [MTLBuffer] = []
+        if let dynamic = draw.dynamic {
+            let bytesPerQuad = SceneMeshFrame.floatsPerQuad * MemoryLayout<Float>.stride
+            let capacityInBytes = dynamic.capacity * bytesPerQuad
+            for _ in 0 ..< 3 {
+                guard let buf = device.makeBuffer(
+                    length: capacityInBytes,
+                    options: .storageModeShared
+                ) else {
+                    throw GraphError(
+                        detail: "pass \(index) dynamic vertex buffer allocation failed"
+                    )
+                }
+                dynamicBuffers.append(buf)
+            }
+        }
+        return try CompiledDraw(
+            pipeline: device.makeRenderPipelineState(descriptor: descriptor),
+            vertices: vertices,
+            samplers: samplers(draw.textures),
+            vertexUniforms: staticUniforms(draw.vertex),
+            fragmentUniforms: staticUniforms(draw.fragment),
+            indices: draw.dynamic.map { try makeBuffer(Self.quadIndices($0.capacity)) }
+                ?? draw.indices.map { try makeBuffer($0) },
+            skeleton: skeletonEvaluator(draw),
+            commands: commands,
+            materialSamplers: (draw.dynamic?.materials ?? [:]).mapValues(samplers),
+            dynamicVertexBuffers: dynamicBuffers
+        )
     }
 
     private func skeletonEvaluator(_ draw: SceneRenderGraph
@@ -292,8 +320,13 @@ final class SceneRenderGraphRenderer {
         pointerPresses: [ScenePointerPress] = [],
         parallax: SIMD2<Float> = .zero,
         background: MTLTexture? = nil,
+        inputIsStraight: Bool = false,
+        leavesStraight: Bool = false,
         commandBuffer: MTLCommandBuffer
     ) throws -> MTLTexture {
+        // `inputIsStraight` needs `opensWithUnpremultiply`, `leavesStraight` needs
+        // `closesWithPremultiply`; the straight result is drawn into the output itself.
+        let skipped = leavesStraight ? premultipliedSource : nil
         let pointer = cursor ?? lastPointer ?? SIMD2(0.5, 0.5)
         if let last = pointerPresses.last { pointerHeld = last.isDown }
         let clip = Self.clipSpace(layerFromCanvas)
@@ -341,7 +374,7 @@ final class SceneRenderGraphRenderer {
         var resources = targets
         var borrowed: [MTLTexture] = []
         defer { borrowed.forEach { pool?.release($0) } }
-        for target in transientTargets {
+        for target in transientTargets where target.name != skipped {
             let descriptor = try targetDescriptor(target, input: input)
             guard let texture = pool?.acquire(descriptor, device: device) else {
                 throw GraphError(detail: "target \(target.name) allocation failed")
@@ -349,6 +382,7 @@ final class SceneRenderGraphRenderer {
             borrowed.append(texture)
             resources[target.name] = texture
         }
+        resources[skipped ?? graph.output] = targets[graph.output]
         resources["input"] = input
         if graph.readsBackground {
             guard let background
@@ -371,7 +405,8 @@ final class SceneRenderGraphRenderer {
         }
 
         do {
-            for (index, pass) in graph.passes.enumerated() {
+            let passes = graph.passes.dropLast(skipped == nil ? 0 : 1)
+            for (index, pass) in passes.enumerated() {
                 let target = resources[pass.target]!
                 switch pass.operation {
                 case .copy:
@@ -413,7 +448,9 @@ final class SceneRenderGraphRenderer {
                     targets[pass.source!] = target
                     targets[pass.target] = source
                 case .draw:
-                    let draw = pass.draw!, compiled = draws[index]!
+                    let draw = pass.draw!
+                    let compiled = index == 0 && inputIsStraight ? straightInputDraw! :
+                        draws[index]!
                     // A pass that adds to its target and has nothing to add costs a full
                     // load and store of the target for no change.
                     if let dynamic = draw.dynamic, draw.clears == false,

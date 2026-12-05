@@ -83,14 +83,40 @@ struct ScenePaintOverride {
     let bytes: [UInt8]
 }
 
+/// A converted shader's last picture and everything it was drawn from.
+struct UnchangedGraphOutput {
+    struct Source: Equatable {
+        let renderer: SceneRenderGraphRenderer
+        let input: MTLTexture
+        /// 0 for a layer's own image, else the `version` of the shader that drew `input`.
+        let inputVersion: Int
+        let values: [String: Double]
+        let inputIsStraight: Bool
+        let leavesStraight: Bool
+
+        static func == (lhs: Source, rhs: Source) -> Bool {
+            lhs.renderer === rhs.renderer && lhs.input === rhs.input
+                && lhs.inputVersion == rhs.inputVersion && lhs.values == rhs.values
+                && lhs.inputIsStraight == rhs.inputIsStraight
+                && lhs.leavesStraight == rhs.leavesStraight
+        }
+    }
+
+    let source: Source
+    /// The renderer's own output target, which nothing else draws into.
+    let output: MTLTexture
+    let version: Int
+}
+
 /// Draws a SceneDocument with Metal. Each layer first runs through its effects (one
 /// pass each, in the layer's own UV space so masks and centres stay attached to the
 /// picture), then is composited in its own pass onto a ping-pong pair of textures,
 /// so every blend mode can read what is below it on any GPU (no framebuffer fetch).
 /// The same code renders the live wallpaper, the editor preview and the baked video.
 ///
-/// Not tied to the main thread: baking creates its own instance on a background task.
-/// An instance must stay on the thread that uses it.
+/// Not tied to the main thread: baking creates its own instance on a background task, and
+/// the wallpaper builds its instances in the background and hands them to the main thread.
+/// An instance is used from one thread at a time.
 final class SceneRenderer {
     enum RendererError: LocalizedError {
         case metalUnavailable
@@ -172,6 +198,12 @@ final class SceneRenderer {
     /// Per converted shader: its picture one loop later, and the fade into its own.
     var loopFadeTargets: [UUID: (later: MTLTexture, faded: MTLTexture)] = [:]
     var loopFadePipelines: [UInt: MTLRenderPipelineState] = [:]
+    /// Per converted shader whose picture is a function of its input and values alone: what it
+    /// last drew from, so a frame with the same left as it was can skip drawing it again.
+    var unchangedGraphOutputs: [UUID: UnchangedGraphOutput] = [:]
+    /// Numbers the pictures `unchangedGraphOutputs` hands on, so a later shader knows whether
+    /// the one before it drew something new since it last read it.
+    var graphOutputVersion = 0
     var modelRenderer: SceneModelRenderer?
     var modelImages: [String: MTLTexture] = [:]
     var modelDepthTexture: MTLTexture?
@@ -237,6 +269,9 @@ final class SceneRenderer {
     var usedEffectScratchSizes: Set<SIMD2<Int>> = []
     var captureTargets: [UUID: MTLTexture] = [:]
     var particleTargets: [UUID: MTLTexture] = [:]
+    /// The texture UV box the sprites drawn into each particle target last covered; the
+    /// rest of the target is clear.
+    var particleBounds: [UUID: (low: SIMD2<Float>, high: SIMD2<Float>)] = [:]
     var particleSimulators: [UUID: SceneParticleSimulator] = [:]
     var particleInstanceBuffers = SceneParticleInstanceBuffers()
     /// The input time the simulators last advanced to.
@@ -698,6 +733,8 @@ final class SceneRenderer {
         }
         graphRenderers = graphRenderers.filter { graphs[$0.key] != nil }
         loopFadeTargets = loopFadeTargets.filter { graphs[$0.key] != nil }
+        // A reload may bring new pixels under the same textures or values.
+        unchangedGraphOutputs.removeAll()
         for (id, graph) in graphs where graphRenderers[id]?.graph != graph {
             graphRenderers[id] = try SceneRenderGraphRenderer(
                 graph: graph,

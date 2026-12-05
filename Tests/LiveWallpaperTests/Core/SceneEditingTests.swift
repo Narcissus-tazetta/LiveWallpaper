@@ -147,6 +147,40 @@ final class SceneEditingTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: video), previous)
     }
 
+    func testWallpaperSceneBuildsOffTheMainThreadAndHidingStopsIt() async throws {
+        let video = directory.appendingPathComponent("built.mp4")
+        let scene = try makeScene(videoURL: video)
+        func show(_ view: PlayerView) throws {
+            try view.showScene(
+                scene, videoPath: video.path, freeClock: true, timeOfDay: .day,
+                maximumFramesPerSecond: nil, storageScreen: "test"
+            )
+        }
+        let shown = PlayerView(frame: NSRect(x: 0, y: 0, width: 64, height: 64))
+        var appeared = 0
+        shown.sceneDidAppear = { appeared += 1 }
+        try show(shown)
+        // The video stays up meanwhile; asking again while it builds shows it once.
+        XCTAssertEqual(appeared, 0)
+        XCTAssertTrue(shown.isShowingScene)
+        XCTAssertEqual(shown.sceneVideoPath, video.path)
+        try show(shown)
+        for _ in 0 ..< 100 where appeared == 0 {
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertEqual(appeared, 1)
+        XCTAssertTrue(shown.isShowingScene)
+
+        let hidden = PlayerView(frame: NSRect(x: 0, y: 0, width: 64, height: 64))
+        hidden.sceneDidAppear = { XCTFail("A scene hidden while building must not appear") }
+        try show(hidden)
+        hidden.hideScene()
+        XCTAssertFalse(hidden.isShowingScene)
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        XCTAssertFalse(hidden.isShowingScene)
+    }
+
     private final class WeakLayer { weak var value: SceneMetalLayer? }
 
     private func disposedPreview(scene: SceneDocument, path: String) -> WeakLayer {
