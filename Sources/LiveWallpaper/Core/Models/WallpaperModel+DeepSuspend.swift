@@ -77,6 +77,9 @@ extension WallpaperModel {
         // general teardown reset), so set the flag afterward.
         stopAllPlayers()
         isDeepSuspended = true
+        AppLog.suspend.info(
+            "deep suspend: freed item, still=\(lastCapturedFreezeFrameImage != nil)"
+        )
     }
 
     // MARK: - Web壁紙
@@ -139,6 +142,9 @@ extension WallpaperModel {
             return
         }
         let requestedTime = lastCapturedFreezeFrameTime
+        AppLog.suspend.info(
+            "deep resume start still=\(lastCapturedFreezeFrameImage != nil) layersWithStill=\(playerViews.filter { $0.playerLayer.contents != nil }.count)/\(playerViews.count)"
+        )
         // Build the item detached (attach: false) so the freeze image on the
         // layers is preserved until the fresh item is ready to render.
         // installPlayerItem calls stopAllPlayers (which resets isDeepResuming),
@@ -154,11 +160,15 @@ extension WallpaperModel {
             return
         }
         guard attemptsRemaining > 0 else {
+            AppLog.suspend.info(
+                "deep resume: item not ready after 2s (\(Self.itemStatusLabel(sharedPlayer?.currentItem), privacy: .public)); attaching anyway"
+            )
             // Never stay frozen forever: attach live even if readiness never came.
             attachLivePlayerAfterDeepResume()
             return
         }
         guard let player = sharedPlayer, let item = player.currentItem else {
+            AppLog.suspend.info("deep resume: no item; attaching anyway")
             attachLivePlayerAfterDeepResume()
             return
         }
@@ -175,6 +185,19 @@ extension WallpaperModel {
         // 記憶位置がトリム編集のループ区間の外(カットで捨てた領域)なら復元シークを
         // 見送り、ループ開始位置のまま復帰させる。区間外へ seek すると
         // AVPlayerLooper のループに戻れずそのフレームで止まる。
+        // 1回だけ再生の動画が終端で止まっていたなら、終端直前へ戻しても一瞬で
+        // また止まるだけなので、復元シークせず先頭から再生する。
+        if let requestedTime, requestedTime.isNumeric, playbackEndBehavior() == .playOnce,
+           Self.playOnceRestartSeconds(
+               currentSeconds: requestedTime.seconds,
+               itemEndSeconds: Self.playbackEndSeconds(of: item),
+               trimStart: 0
+           ) != nil
+        {
+            AppLog.suspend.info("deep resume: play-once item had finished; starting over")
+            attachLivePlayerAfterDeepResume()
+            return
+        }
         guard let requestedTime, requestedTime.isNumeric,
               let safeSeconds = clampedResumeSeconds(
                   requestedTime.seconds,

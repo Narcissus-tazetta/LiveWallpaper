@@ -90,4 +90,48 @@ final class PlaybackPolicyTests: XCTestCase {
             Behavior.playOnce
         )
     }
+
+    /// The case seen on a real wallpaper: the video track ends at 144.017s while the
+    /// item lasts 144.021s, and playback parks at 144.018s.
+    func testPlayOnceRestartsFromTrimStartWhenParkedAtEnd() {
+        XCTAssertEqual(
+            WallpaperModel.playOnceRestartSeconds(
+                currentSeconds: 144.018,
+                itemEndSeconds: 144.021,
+                trimStart: 2
+            ),
+            2
+        )
+    }
+
+    func testPlayOnceRestartsAfterRunningPastEnd() {
+        XCTAssertEqual(
+            WallpaperModel.playOnceRestartSeconds(
+                currentSeconds: 171.45,
+                itemEndSeconds: 144.021,
+                trimStart: 0
+            ),
+            0
+        )
+    }
+
+    func testPlayOnceResumesInPlaceMidVideo() {
+        XCTAssertNil(
+            WallpaperModel.playOnceRestartSeconds(
+                currentSeconds: 80,
+                itemEndSeconds: 144.021,
+                trimStart: 0
+            )
+        )
+    }
+
+    func testPlayOnceResumesInPlaceWhenDurationUnknown() {
+        XCTAssertNil(
+            WallpaperModel.playOnceRestartSeconds(
+                currentSeconds: 0,
+                itemEndSeconds: .nan,
+                trimStart: 0
+            )
+        )
+    }
 }

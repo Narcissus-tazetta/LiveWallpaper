@@ -41,6 +41,7 @@ extension WallpaperModel {
         // re-freeze; finishDeepResume then bails on its next tick.
         if isDeepResuming {
             if allSuspended {
+                AppLog.suspend.info("deep resume aborted: covered again")
                 isDeepResuming = false
             } else {
                 return
@@ -93,6 +94,9 @@ extension WallpaperModel {
                 freezeImage = cachedImage
             } else {
                 freezeImage = captureCurrentVideoFrame(from: player)
+                AppLog.suspend.info(
+                    "freeze capture t=\(capturedTime.seconds, format: .fixed(precision: 2)) item=\(Self.itemStatusLabel(player.currentItem), privacy: .public) image=\(freezeImage.map { "\($0.width)x\($0.height)" } ?? "nil", privacy: .public)"
+                )
                 lastCapturedFreezeFrameVideoPath = currentVideoPath
                 lastCapturedFreezeFrameTime = capturedTime
                 lastCapturedFreezeFrameImage = freezeImage
@@ -107,6 +111,7 @@ extension WallpaperModel {
 
         // No longer fully suspended and not deep — cancel any pending free.
         cancelDeepSuspend()
+        var attachLog: [String] = []
 
         var viewsAwaitingFirstFrame: [PlayerView] = []
         CATransaction.begin()
@@ -127,6 +132,9 @@ extension WallpaperModel {
             guard view.player !== expectedPlayer else {
                 continue
             }
+            attachLog.append(
+                "\(displayID):\(expectedPlayer == nil ? "detach" : "attach") still=\(layer.contents != nil) ready=\(layer.isReadyForDisplay)"
+            )
             if expectedPlayer != nil, layer.contents != nil, !layer.isReadyForDisplay {
                 // Re-attaching a live player to a layer that is currently showing
                 // a freeze still, but that layer can't render a frame yet — e.g. a
@@ -144,8 +152,106 @@ extension WallpaperModel {
             }
         }
         CATransaction.commit()
+        rewindSharedItemIfPlayOnceFinished(player)
         player.play()
         clearFreezeStillWhenReady(viewsAwaitingFirstFrame, attemptsRemaining: 30)
+        if !attachLog.isEmpty {
+            AppLog.suspend.info(
+                "resume views=[\(attachLog.joined(separator: ", "), privacy: .public)] item=\(Self.itemStatusLabel(player.currentItem), privacy: .public)"
+            )
+            probeLayersAfterResume()
+        }
+    }
+
+    /// A play-once wallpaper stops on its last frame with `actionAtItemEnd == .none`.
+    /// Calling `play()` on that finished item only runs the timebase past the end
+    /// with no frame decoded, which leaves the layer black, so start it over.
+    private func rewindSharedItemIfPlayOnceFinished(_ player: AVQueuePlayer) {
+        guard playbackEndBehavior() == .playOnce, let item = player.currentItem else {
+            return
+        }
+        let trimStart = currentVideoPath.flatMap { wallpaperEditByPath[$0] }?.trimStart ?? 0
+        guard let restart = Self.playOnceRestartSeconds(
+            currentSeconds: player.currentTime().seconds,
+            itemEndSeconds: Self.playbackEndSeconds(of: item),
+            trimStart: trimStart
+        ) else {
+            return
+        }
+        AppLog.suspend.info(
+            "play-once item finished at t=\(player.currentTime().seconds, format: .fixed(precision: 2)); restarting at \(restart, format: .fixed(precision: 2))"
+        )
+        player.seek(
+            to: CMTime(seconds: restart, preferredTimescale: 600),
+            toleranceBefore: .zero,
+            toleranceAfter: .zero
+        )
+    }
+
+    /// The time playback of `item` ends: its trim end when one is set, else its duration.
+    static func playbackEndSeconds(of item: AVPlayerItem) -> Double {
+        let forwardEnd = item.forwardPlaybackEndTime
+        if forwardEnd.isNumeric {
+            return forwardEnd.seconds
+        }
+        return item.duration.seconds
+    }
+
+    /// Where a play-once wallpaper resumes from: `trimStart` once it has reached
+    /// (or run past) its end, nil to resume in place. The end is approached within
+    /// `resumeEndGuard` because the video track can end a few milliseconds before
+    /// the item's duration, which also counts the audio track.
+    static func playOnceRestartSeconds(
+        currentSeconds: Double,
+        itemEndSeconds: Double,
+        trimStart: Double
+    ) -> Double? {
+        guard currentSeconds.isFinite, itemEndSeconds.isFinite, itemEndSeconds > 0 else {
+            return nil
+        }
+        guard currentSeconds >= itemEndSeconds - WallpaperLoopBuilder.resumeEndGuard else {
+            return nil
+        }
+        return trimStart
+    }
+
+    /// Diagnostic: shortly after a resume, records whether each shared layer
+    /// actually has something to show (a still or a rendered video frame).
+    private func probeLayersAfterResume() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+            guard let self else {
+                return
+            }
+            var states: [String] = []
+            for index in playerViews.indices {
+                let view = playerViews[index]
+                let layer = view.playerLayer
+                let displayID = displayIDForWindow(at: index)
+                states.append(
+                    "\(displayID):player=\(view.player != nil) still=\(layer.contents != nil) ready=\(layer.isReadyForDisplay) suspended=\(suspendedDisplayIDs.contains(displayID))"
+                )
+            }
+            let player = sharedPlayer
+            AppLog.suspend.info(
+                "resume probe +1.5s views=[\(states.joined(separator: ", "), privacy: .public)] item=\(Self.itemStatusLabel(player?.currentItem), privacy: .public) rate=\(player?.rate ?? -1) tcs=\(player?.timeControlStatus.rawValue ?? -1) deep=\(isDeepSuspended) resuming=\(isDeepResuming)"
+            )
+        }
+    }
+
+    static func itemStatusLabel(_ item: AVPlayerItem?) -> String {
+        guard let item else {
+            return "none"
+        }
+        switch item.status {
+        case .readyToPlay:
+            return "ready"
+        case .failed:
+            return "failed(\((item.error as NSError?).map { "\($0.domain)#\($0.code)" } ?? "?"))"
+        case .unknown:
+            return "unknown"
+        @unknown default:
+            return "other"
+        }
     }
 
     /// Drops the freeze still (`playerLayer.contents`) from each view once its
@@ -169,6 +275,10 @@ extension WallpaperModel {
         }
 
         let giveUp = attemptsRemaining <= 0
+        if giveUp {
+            AppLog.suspend
+                .info("freeze still: gave up waiting for first frame views=\(pending.count)")
+        }
         let clearable = pending.filter { $0.playerLayer.isReadyForDisplay || giveUp }
         if !clearable.isEmpty {
             CATransaction.begin()
