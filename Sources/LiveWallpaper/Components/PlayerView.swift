@@ -149,9 +149,15 @@ final class PlayerView: NSView {
 
     // MARK: - Scene
 
+    /// True from when a scene is asked for, though the video stays on screen until its
+    /// renderer is built and has drawn.
     var isShowingScene: Bool {
-        sceneLayer?.renderer != nil
+        sceneLayer?.renderer != nil || sceneLayer?.buildingVideoPath != nil
     }
+
+    /// Called when a scene whose renderer was built in the background starts drawing, for
+    /// what reads `sceneUsesCursor` and the like.
+    var sceneDidAppear: (() -> Void)?
 
     var sceneUsesCursor: Bool {
         sceneLayer?.renderer?.usesCursor ?? false
@@ -178,7 +184,7 @@ final class PlayerView: NSView {
     }
 
     var sceneVideoPath: String? {
-        sceneLayer?.videoPath
+        sceneLayer?.videoPath ?? sceneLayer?.buildingVideoPath
     }
 
     func updateSceneUserProperties(_ userProperties: [String: WebPropertyValue]?) {
@@ -224,13 +230,54 @@ final class PlayerView: NSView {
         layer.effectResolutionScale = effectResolutionScale
         layer.timeOfDay = timeOfDay
         layer.storageScreen = storageScreen
+        if layer.renderer != nil, layer.videoPath == videoPath {
+            try present(
+                layer,
+                document: document,
+                videoPath: videoPath,
+                userProperties: userProperties
+            )
+            return
+        }
+        // Another scene's picture would stand in for this one while it builds.
+        if layer.renderer != nil {
+            sceneCoversVideo = false
+            updateVideoRendering()
+            removeScene()
+        }
+        layer.buildRenderer(for: document, videoPath: videoPath) { [weak self] result in
+            guard let self, sceneLayer === layer else { return }
+            do {
+                // Read again: the scene's settings may have been saved while it was building.
+                try present(layer, document: document, videoPath: videoPath, renderer: result.get())
+                sceneDidAppear?()
+            } catch {
+                AppLog.windowRefresh
+                    .error("scene show failed: \(error.localizedDescription, privacy: .public)")
+                removeScene()
+            }
+        }
+    }
+
+    private func present(
+        _ layer: SceneMetalLayer,
+        document: SceneDocument,
+        videoPath: String,
+        userProperties: [String: WebPropertyValue]? = nil,
+        renderer: SceneRenderer? = nil
+    ) throws {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         layer.contentsScale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
         layer.frame = sceneFrame(aspectRatio: document.aspectRatio)
         layer.isHidden = false
         CATransaction.commit()
-        try layer.show(document, videoPath: videoPath, userProperties: userProperties)
+        try layer.show(
+            document,
+            videoPath: videoPath,
+            userProperties: userProperties,
+            renderer: renderer
+        )
         if isSuspended {
             layer.suspend()
         }
@@ -293,7 +340,13 @@ final class PlayerView: NSView {
     }
 
     func hideScene() {
-        guard let sceneLayer, sceneLayer.renderer != nil, sceneRemovalObservation == nil else {
+        guard let sceneLayer else { return }
+        if sceneLayer.renderer == nil {
+            // Nothing drawn yet: only the build is to stop.
+            if sceneLayer.buildingVideoPath != nil { removeScene() }
+            return
+        }
+        guard sceneRemovalObservation == nil else {
             return
         }
         sceneCoversVideo = false

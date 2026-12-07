@@ -8,7 +8,7 @@
 Turn videos and photos into live wallpapers for your Mac. LiveWallpaper is a free, open-source macOS app for playing video wallpapers and bringing photos to life with a scene editor.
 Playback pauses while other windows cover your wallpaper to reduce the load while you work.
 
-[Install](#install) · [Screenshots](#screenshots) · [User guide](docs/USER_GUIDE.md)
+[Install](#install) · [Community Store](#community-store) · [Screenshots](#screenshots) · [User guide](docs/USER_GUIDE.md)
 
 <video src="https://github.com/user-attachments/assets/b5f19e23-928b-4f37-a03b-d229949b905a" width="720" controls loop muted playsinline></video>
 
@@ -52,6 +52,29 @@ After attempting to launch it, open **System Settings → Privacy & Security →
 4. Use the **Edit** tab to adjust position, zoom, or a video's playback range.
 
 Need a wallpaper? Browse the Store to download one. See the [user guide](docs/USER_GUIDE.md) for per-display assignments and lock screen sync.
+
+## Community Store
+
+### Browse and download wallpapers
+
+Open **Settings → Store → Browse**. Search the catalog or sort it by newest or most popular. Click **Add** on a wallpaper to download it to your library, then select it in the **Wallpapers** tab. Right-click a Store entry to copy its link or report it.
+
+### Upload a wallpaper
+
+1. Add your video or scene to the wallpaper library. Save any changes to its trim, loop, placement, or effects before sharing.
+2. Open **Settings → Store**, click **Share a Video**, and select the wallpaper. You can also right-click the wallpaper in your library and choose **Share to Store…**.
+3. Enter the title and author name. If you are releasing the work under a license, enter its name in the optional license field, for example `CC-BY-4.0`.
+4. Click **Submit** and wait for the upload to finish. No account is required. The upload limit is 500 MiB per file.
+
+Check **Store → My Submissions** on the Mac you submitted from to see whether the wallpaper is pending review, published, or rejected. Approved wallpapers appear under **Browse**. Use **Withdraw** in **My Submissions** to take down a submission.
+
+### Submission guidelines
+
+- Share only work you created or have permission to redistribute through the Store. Check the rights for everything included, such as video, images, music, and scene assets.
+- Credit creators as required and enter a license only if you have the right to offer the work under it.
+- Use an accurate title and author name. Keep submissions relevant to wallpapers and avoid spam or inappropriate content.
+- Wallpapers imported from external apps cannot be submitted through the app. To share an existing Store post, choose **Copy Link** on its entry.
+- Use the report action on the Store entry for suspected copyright infringement, inappropriate content, or spam.
 
 ## Screenshots
 

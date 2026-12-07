@@ -697,6 +697,85 @@ final class SceneRenderGraphTests: XCTestCase {
         XCTAssertEqual(pixels[0], 191, accuracy: 2)
     }
 
+    /// A still shader is drawn once and then kept, so a change of its values, or of what the
+    /// shader before it drew, has to show up anyway.
+    func testStillShaderEffectsFollowValuesChangedFrameToFrame() throws {
+        _ = try device()
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        addTeardownBlock { try FileManager.default.removeItem(at: directory) }
+        let video = directory.appendingPathComponent("scene.mp4")
+        let bytes: [UInt8] = Array(repeating: [64, 0, 0, 255], count: 16).flatMap { $0 }
+        let image = try XCTUnwrap(try CGImage(
+            width: 4, height: 4, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: 16,
+            space: XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)),
+            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+            provider: CGDataProvider(data: Data(bytes) as CFData)!, decode: nil,
+            shouldInterpolate: false, intent: .defaultIntent
+        ))
+        let file = try SceneStore.writeImage(image, prefix: "layer", videoPath: video.path)
+        var red = SceneEffect(kind: .shader)
+        red.renderGraph = graph(
+            fragment: """
+            #include <metal_stdlib>
+            using namespace metal;
+            struct V { float4 position [[position]]; };
+            struct U { float value; };
+            fragment float4 fragmentMain(V in [[stage_in]], constant U &u [[buffer(0)]]) {
+                return float4(u.value, 0, 0, 1);
+            }
+            """,
+            uniforms: Data(count: 16),
+            updates: [.init(offset: 0, value: .effectValue, key: "red", components: 1)]
+        )
+        red.values = ["red": 0.25]
+        var copy = SceneEffect(kind: .shader)
+        copy.renderGraph = graph(fragment: """
+        #include <metal_stdlib>
+        using namespace metal;
+        struct V { float4 position [[position]]; };
+        fragment float4 fragmentMain(V in [[stage_in]], texture2d<float> t [[texture(0)]]) {
+            return t.read(uint2(in.position.xy));
+        }
+        """)
+        var layer = SceneLayer(name: "image", imageFile: file)
+        layer.effects = [red, copy]
+        let document = SceneDocument(canvasWidth: 16, canvasHeight: 16, layers: [layer])
+        let renderer = try SceneRenderer(document: document, videoPath: video.path)
+        let evaluator = SceneFrameEvaluator(budget: .offline)
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .bgra8Unorm, width: 16, height: 16, mipmapped: false
+        )
+        descriptor.storageMode = .shared
+        descriptor.usage = [.renderTarget, .shaderRead]
+        let target = try XCTUnwrap(renderer.device.makeTexture(descriptor: descriptor))
+        func redDrawn(_ value: Double, time: Double) throws -> Double {
+            let input = SceneFrameInput(time: time, isRealTime: true)
+            var frame = try evaluator.evaluate(document, input: input, timeOfDay: .day)
+            var drawn = try XCTUnwrap(frame.layers[layer.id])
+            drawn.layer.effects[0].values["red"] = value
+            frame.layers[layer.id] = drawn
+            let command = try XCTUnwrap(renderer.commandQueue.makeCommandBuffer())
+            try renderer.encode(into: target, commandBuffer: command, input: input, frame: frame)
+            command.commit()
+            command.waitUntilCompleted()
+            if let error = command.error { throw error }
+            var pixel = [UInt8](repeating: 0, count: 4)
+            pixel.withUnsafeMutableBytes {
+                target.getBytes(
+                    $0.baseAddress!, bytesPerRow: 64, from: MTLRegionMake2D(8, 8, 1, 1),
+                    mipmapLevel: 0
+                )
+            }
+            return Double(pixel[2])
+        }
+        XCTAssertEqual(try redDrawn(0.25, time: 0), 64, accuracy: 2)
+        XCTAssertEqual(try redDrawn(0.25, time: 1), 64, accuracy: 2)
+        XCTAssertEqual(try redDrawn(0.75, time: 2), 191, accuracy: 2)
+        XCTAssertEqual(try redDrawn(0.25, time: 3), 64, accuracy: 2)
+    }
+
     func testUsesPointerDetectsPointerUniformsInVertexAndFragment() {
         let pointerValues: [SceneRenderGraph.UniformUpdate.Value] = [
             .cursor, .pointer, .previousPointer, .pointerState, .parallaxPosition

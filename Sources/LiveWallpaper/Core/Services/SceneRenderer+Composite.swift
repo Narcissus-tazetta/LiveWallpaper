@@ -283,6 +283,8 @@ extension SceneRenderer {
                         )
                         prepared.append(PreparedLayer(
                             layerTexture: layerTexture,
+                            bounds: particleTargets[layer.id] === layerTexture
+                                ? particleBounds[layer.id] : nil,
                             uniforms: compositeUniforms(
                                 for: drawn.layer,
                                 drawn: drawn,
@@ -331,7 +333,15 @@ extension SceneRenderer {
                         guard let scissor = Self.scissor(
                             for: item.uniforms,
                             width: target.width,
-                            height: target.height
+                            height: target.height,
+                            bounds: item.bounds.map { bounds in
+                                // Linear sampling reaches a texel past the sprites.
+                                let texel = 2 / SIMD2(
+                                    Float(item.layerTexture.width),
+                                    Float(item.layerTexture.height)
+                                )
+                                return (bounds.low - texel, bounds.high + texel)
+                            }
                         ) else {
                             continue
                         }
@@ -440,8 +450,16 @@ extension SceneRenderer {
     /// The target pixels a layer can change. Outside its picture (pushed out by the
     /// depth shift at most) the composite returns the pixel below unchanged, so
     /// drawing only here gives the same image. nil when it covers nothing.
-    private static func scissor(for u: LayerUniforms, width: Int, height: Int) -> MTLScissorRect? {
+    private static func scissor(
+        for u: LayerUniforms,
+        width: Int,
+        height: Int,
+        bounds: (low: SIMD2<Float>, high: SIMD2<Float>)? = nil
+    ) -> MTLScissorRect? {
         let whole = MTLScissorRect(x: 0, y: 0, width: width, height: height)
+        // Only part of the picture is drawn on: the rest is clear and changes nothing.
+        let low = simd_max(bounds?.low ?? .zero, .zero), high = simd_min(bounds?.high ?? .one, .one)
+        guard low.x < high.x, low.y < high.y else { return nil }
         let det = u.placementColumn0.x * u.placementColumn1.y - u.placementColumn1.x * u
             .placementColumn0.y
         guard det != 0, u.uvScale.x != 0, u.uvScale.y != 0, u.viewSize.x != 0,
@@ -450,25 +468,28 @@ extension SceneRenderer {
             return whole
         }
         let reach = u.hasDepth != 0 ? abs(u.depthShift) : .zero
-        var low = SIMD2<Float>(repeating: .infinity), high = SIMD2<Float>(repeating: -.infinity)
+        var targetLow = SIMD2<Float>(repeating: .infinity)
+        var targetHigh = SIMD2<Float>(repeating: -.infinity)
         for corner in [SIMD2<Float>(0, 0), SIMD2(1, 0), SIMD2(0, 1), SIMD2(1, 1)] {
-            let layerUV = corner * (1 + 2 * reach) - reach
+            let layerUV = low + corner * (high - low) - reach + corner * 2 * reach
             let placed = (layerUV - 0.5 - u.uvOffset) / u.uvScale
             let relative = SIMD2(
                 u.placementColumn1.y * placed.x - u.placementColumn1.x * placed.y,
                 -u.placementColumn0.y * placed.x + u.placementColumn0.x * placed.y
             ) / det
             let targetUV = (relative + 0.5 + u.placementOffset - u.viewOrigin) / u.viewSize
-            low = simd_min(low, targetUV)
-            high = simd_max(high, targetUV)
+            targetLow = simd_min(targetLow, targetUV)
+            targetHigh = simd_max(targetHigh, targetUV)
         }
-        guard low.x.isFinite, low.y.isFinite, high.x.isFinite, high.y.isFinite else {
+        guard targetLow.x.isFinite, targetLow.y.isFinite, targetHigh.x.isFinite,
+              targetHigh.y.isFinite
+        else {
             return whole
         }
         // Two pixels of slack for the GPU's own rounding of the same mapping.
         let size = SIMD2(Float(width), Float(height))
-        let minPixel = simd_max((low * size).rounded(.down) - 2, .zero)
-        let maxPixel = simd_min((high * size).rounded(.up) + 2, size)
+        let minPixel = simd_max((targetLow * size).rounded(.down) - 2, .zero)
+        let maxPixel = simd_min((targetHigh * size).rounded(.up) + 2, size)
         guard maxPixel.x > minPixel.x, maxPixel.y > minPixel.y else {
             return nil
         }
@@ -530,6 +551,8 @@ extension SceneRenderer {
 
     private struct PreparedLayer {
         let layerTexture: MTLTexture
+        /// The part of `layerTexture` drawn on this frame, when the rest is known clear.
+        var bounds: (low: SIMD2<Float>, high: SIMD2<Float>)?
         let uniforms: LayerUniforms
         let depth: MTLTexture?
     }

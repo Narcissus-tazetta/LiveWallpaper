@@ -125,7 +125,7 @@ extension SceneRenderer {
                 }
             }
         }
-        let texture = try makeTexture(
+        let texture = try makeGPUOnlyTexture(
             device: device,
             pixelFormat: .rgba8Unorm,
             width: width,
@@ -166,7 +166,7 @@ extension SceneRenderer {
         guard drew else {
             throw RendererError.imageDecodeFailed(url.lastPathComponent)
         }
-        return try makeTexture(
+        return try makeGPUOnlyTexture(
             device: device,
             pixelFormat: .r8Unorm,
             width: width,
@@ -209,6 +209,46 @@ extension SceneRenderer {
             region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0,
             withBytes: bytes, bytesPerRow: width * bytesPerPixel
         )
+        return texture
+    }
+
+    /// For pictures that are never written again: private storage lets Apple GPUs keep
+    /// them losslessly compressed, which saves bandwidth on every frame that samples them.
+    static func makeGPUOnlyTexture(
+        device: MTLDevice,
+        pixelFormat: MTLPixelFormat,
+        width: Int,
+        height: Int,
+        bytes: [UInt8]
+    ) throws -> MTLTexture {
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: pixelFormat, width: width, height: height, mipmapped: false
+        )
+        descriptor.usage = .shaderRead
+        descriptor.storageMode = .private
+        let bytesPerRow = width * (pixelFormat == .r8Unorm ? 1 : 4)
+        guard let texture = device.makeTexture(descriptor: descriptor),
+              let staging = device.makeBuffer(bytes: bytes, length: bytes.count),
+              let commandBuffer = try makePipeline().queue.makeCommandBuffer(),
+              let blit = commandBuffer.makeBlitCommandEncoder()
+        else {
+            throw RendererError.textureAllocationFailed
+        }
+        blit.copy(
+            from: staging, sourceOffset: 0, sourceBytesPerRow: bytesPerRow,
+            sourceBytesPerImage: bytes.count,
+            sourceSize: MTLSize(width: width, height: height, depth: 1),
+            to: texture, destinationSlice: 0, destinationLevel: 0,
+            destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0)
+        )
+        blit.optimizeContentsForGPUAccess(texture: texture)
+        blit.endEncoding()
+        commandBuffer.commit()
+        // Shared between renderers, and the baker draws on a queue of its own.
+        commandBuffer.waitUntilCompleted()
+        if let error = commandBuffer.error {
+            throw error
+        }
         return texture
     }
 

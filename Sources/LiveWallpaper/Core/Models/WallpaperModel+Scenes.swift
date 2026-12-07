@@ -1218,6 +1218,10 @@ extension WallpaperModel {
     }
 
     func cancelSceneBake(path: String) {
+        // A bake stopped before it finished leaves this version free to bake again.
+        if sceneBakeWorkItems[path] != nil || scenesBakeRunning.contains(path) {
+            shownSceneBakeAttempts.remove(shownSceneBakeAttempt(path: path))
+        }
         sceneBakingTimesOfDay[path] = nil
         sceneBakeWorkItems.removeValue(forKey: path)?.cancel()
         sceneBakeTasks.removeValue(forKey: path)?.cancel()
@@ -1238,6 +1242,9 @@ extension WallpaperModel {
         sceneBakeGenerations[path] = generation
         sceneBakingTimesOfDay[path] = timeOfDay
         scenesBakeRunning.insert(path)
+        // The scene stays marked out of date until the hand-over after the bake; a refresh
+        // in between must not take this version for one the desktop has not baked yet.
+        shownSceneBakeAttempts.insert(shownSceneBakeAttempt(path: path))
         AppLog.windowRefresh.info(
             "scene bake start path=\(path, privacy: .public), quality=\(bakeQuality.rawValue, privacy: .public)"
         )
@@ -1551,13 +1558,18 @@ extension WallpaperModel {
         isAnimated && !isOnBattery && !isBaking && !hasFailed && !alreadyTried
     }
 
-    private func bakeShownSceneIfNeeded(path: String, document: SceneDocument) {
+    /// One bake per saved version of a scene: the scene file's modification date.
+    private func shownSceneBakeAttempt(path: String) -> String {
         let sceneFile = SceneStore.folderURL(forVideoPath: path)
             .appendingPathComponent(SceneStore.documentFileName)
         let modified = (try? FileManager.default.attributesOfItem(atPath: sceneFile.path))?[
             .modificationDate
         ] as? Date
-        let attempt = "\(path)|\(modified?.timeIntervalSinceReferenceDate ?? 0)"
+        return "\(path)|\(modified?.timeIntervalSinceReferenceDate ?? 0)"
+    }
+
+    private func bakeShownSceneIfNeeded(path: String, document: SceneDocument) {
+        let attempt = shownSceneBakeAttempt(path: path)
         guard Self.shouldBakeShownScene(
             isAnimated: document.isAnimated,
             isOnBattery: isOnBatteryPower,
@@ -1608,6 +1620,11 @@ extension WallpaperModel {
         let cursorReacts = !(processInfo.isLowPowerModeEnabled
             || processInfo.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue
             || batteryReduceLoadActive)
+        var listening: Set<String> = []
+        defer {
+            sceneSilenceListeningDisplayIDs = listening
+            updateSceneSilenceWatch()
+        }
         for view in playerViews {
             guard let window = view.window,
                   let displayID = displayIDByWindow[ObjectIdentifier(window)],
@@ -1628,9 +1645,11 @@ extension WallpaperModel {
             // Scripts decide when some sounds start and how loud they are, and only a live scene
             // runs them.
             let scriptsDriveSound = audioEnabled && document.soundsNeedScripts
-            let listens = SceneSoundReaction.isEnabled(videoPath: path)
+            let listens = SceneSoundReaction.isEnabled(videoPath: path) && document.usesAudio
+            if listens { listening.insert(displayID) }
             guard Self.drawsSceneLive(
-                document, listensToAudio: listens, cursorReacts: cursorReacts,
+                document, listensToAudio: listens && isSceneSoundAudible,
+                cursorReacts: cursorReacts,
                 isStale: isStale, scriptsDriveSound: scriptsDriveSound
             ) else {
                 if view.isShowingScene {
@@ -1665,6 +1684,8 @@ extension WallpaperModel {
                     guard let self, sceneSoundPlayer.key == path else { return }
                     sceneSoundPlayer.setScriptedSounds(states)
                 }
+                // Cursor tracking asks the shown scene whether it follows the cursor.
+                view.sceneDidAppear = { [weak self] in self?.refreshCursorEffects() }
             } catch {
                 AppLog.windowRefresh
                     .error("scene show failed: \(error.localizedDescription, privacy: .public)")

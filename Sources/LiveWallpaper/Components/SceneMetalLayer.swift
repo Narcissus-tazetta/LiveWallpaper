@@ -93,6 +93,18 @@ final class SceneMetalLayer: CAMetalLayer {
     }
 
     private var storage: SceneScriptStorage.Session?
+    private struct PendingBuild {
+        let id = UUID()
+        let videoPath: String
+        let document: SceneDocument
+    }
+
+    /// A renderer being built off the main thread, until `buildRenderer` hands it over.
+    private var pendingBuild: PendingBuild?
+    var buildingVideoPath: String? {
+        pendingBuild?.videoPath
+    }
+
     var scriptIssueHandler: (([SceneScriptIssue]) -> Void)?
     var soundHandler: (([UUID: SceneScriptedSound]) -> Void)?
     var scriptLogHandler: (([UUID: String]) -> Void)?
@@ -213,11 +225,40 @@ final class SceneMetalLayer: CAMetalLayer {
         )
     }
 
+    /// Builds a renderer off the main thread, where a scene of hundreds of layers spends
+    /// seconds decoding its images. `completion` runs on the main thread, and not at all
+    /// once a show, clear or build for another scene comes first.
+    func buildRenderer(
+        for document: SceneDocument,
+        videoPath: String,
+        completion: @escaping (Result<SceneRenderer, Error>) -> Void
+    ) {
+        if let pendingBuild, pendingBuild.videoPath == videoPath,
+           pendingBuild.document == document
+        {
+            return
+        }
+        let build = PendingBuild(videoPath: videoPath, document: document)
+        pendingBuild = build
+        Task { [weak self] in
+            let result = await Task.detached(priority: .userInitiated) {
+                Result { try SceneRenderer(document: document, videoPath: videoPath) }
+            }.value
+            guard let self, pendingBuild?.id == build.id else { return }
+            pendingBuild = nil
+            completion(result)
+        }
+    }
+
+    /// `built` is a renderer from `buildRenderer` for this video, used in place of one
+    /// built here when the scene is new.
     func show(
         _ document: SceneDocument,
         videoPath: String,
-        userProperties: [String: WebPropertyValue]? = nil
+        userProperties: [String: WebPropertyValue]? = nil,
+        renderer built: SceneRenderer? = nil
     ) throws {
+        pendingBuild = nil
         let changedVideo = self.videoPath != videoPath
         if changedVideo {
             scriptWorker = SceneScriptWorker()
@@ -234,7 +275,7 @@ final class SceneMetalLayer: CAMetalLayer {
                 try renderer.update(document: document)
             }
         } else {
-            let renderer = try SceneRenderer(document: document, videoPath: videoPath)
+            let renderer = try built ?? SceneRenderer(document: document, videoPath: videoPath)
             renderer.decodesVideoAhead = true
             renderer.effectResolutionScale = effectResolutionScale
             renderer.timeOfDay = timeOfDay
@@ -261,6 +302,7 @@ final class SceneMetalLayer: CAMetalLayer {
     }
 
     func clear() {
+        pendingBuild = nil
         suspend()
         isSuspended = false
         scriptWorker = SceneScriptWorker()

@@ -93,6 +93,16 @@ struct ScreenSaverInstaller {
         guard let bundled = bundledSaverURL else {
             throw CocoaError(.fileNoSuchFile)
         }
+        // Launch calls this every time; replacing the same build would quit a saver that
+        // is running right now.
+        if state() != .installed {
+            try copyBundle(bundled)
+            reloadScreenSaverHost()
+        }
+        try select()
+    }
+
+    private func copyBundle(_ bundled: URL) throws {
         let directory = installedSaverURL.deletingLastPathComponent()
         try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
         // Copy next to the destination first so the swap is a same-volume replace and
@@ -104,8 +114,6 @@ struct ScreenSaverInstaller {
         } else {
             try fileManager.moveItem(at: staging, to: installedSaverURL)
         }
-        reloadScreenSaverHost()
-        try select()
     }
 
     func uninstall() throws {
@@ -135,6 +143,11 @@ struct ScreenSaverInstaller {
             throw ScreenSaverInstallerError.noScreenSaverSetting
         }
         var store = try readStore()
+        // Writing the Store restarts WallpaperAgent, which drops a running screen saver
+        // and the lock screen's state; skip it when the saver is already chosen.
+        if ScreenSaverSelection.isSelectedEverywhere(saverURL: installedSaverURL, in: store) {
+            return
+        }
         let replaced = try ScreenSaverSelection.select(saverURL: installedSaverURL, in: &store)
         guard ScreenSaverSelection.selectedCount(saverURL: installedSaverURL, in: store) > 0 else {
             throw ScreenSaverInstallerError.noScreenSaverSetting
