@@ -308,7 +308,7 @@ cat > "$APP_DIR/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-echo "[3/6] Ad-hoc signing app bundle..."
+echo "[3/6] Signing app bundle ($CODESIGN_IDENTITY)..."
 sign_app_bundle
 
 echo "[4/6] Creating zip..."

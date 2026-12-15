@@ -13,6 +13,9 @@ permissions:
 
 env:
     RELEASE_VERSION: ${{ inputs.version }}
+    # SHA-1 of the self-signed "LiveWallpaper Release" certificate. macOS ties privacy
+    # permissions to this exact certificate, so a different one with the same name must fail too.
+    CODESIGN_IDENTITY: 3E072CC89C6B638540E2B82AF5A3163B1759F844
 
 concurrency:
     group: release
@@ -52,6 +55,41 @@ jobs:
                     exit 1
                   fi
 
+            - name: Import signing certificate
+              if: steps.release_state.outputs.published != 'true'
+              env:
+                  MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+                  MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+              run: |
+                  for name in MACOS_CERTIFICATE_P12 MACOS_CERTIFICATE_PASSWORD; do
+                    if [[ -z "${!name}" ]]; then
+                      echo "Missing secret: $name" >&2
+                      exit 1
+                    fi
+                  done
+
+                  keychain="$RUNNER_TEMP/signing.keychain-db"
+                  certificate="$RUNNER_TEMP/signing.p12"
+                  keychain_password=$(openssl rand -hex 32)
+                  printf '%s' "$MACOS_CERTIFICATE_P12" | base64 --decode > "$certificate"
+                  security create-keychain -p "$keychain_password" "$keychain"
+                  security set-keychain-settings -lut 21600 "$keychain"
+                  security unlock-keychain -p "$keychain_password" "$keychain"
+                  security import "$certificate" -k "$keychain" -f pkcs12 \
+                    -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+                  rm "$certificate"
+                  # Without this codesign waits for a keychain prompt nobody can answer.
+                  security set-key-partition-list -S apple-tool:,apple: -s \
+                    -k "$keychain_password" "$keychain" > /dev/null
+                  # shellcheck disable=SC2046 # one argument per existing keychain
+                  security list-keychains -d user -s "$keychain" \
+                    $(security list-keychains -d user | tr -d '"')
+
+                  if ! security find-identity -p codesigning "$keychain" | grep -q "$CODESIGN_IDENTITY"; then
+                    echo "MACOS_CERTIFICATE_P12 does not hold the identity $CODESIGN_IDENTITY" >&2
+                    exit 1
+                  fi
+
             - name: Select Xcode 26.5
               if: steps.release_state.outputs.published != 'true'
               run: |
@@ -84,6 +122,16 @@ jobs:
               run: |
                   chmod +x scripts/package_zip.sh
                   ./scripts/package_zip.sh "$RELEASE_VERSION"
+
+            - name: Verify release signature
+              if: steps.release_state.outputs.published != 'true'
+              run: |
+                  mkdir "$RUNNER_TEMP/verify"
+                  ditto -x -k "dist/LiveWallpaper-macos-v${RELEASE_VERSION}.zip" "$RUNNER_TEMP/verify"
+                  app="$RUNNER_TEMP/verify/LiveWallpaper.app"
+                  codesign --verify --deep --strict "$app"
+                  codesign -dvv "$app" 2>&1 | grep -x "Authority=LiveWallpaper Release"
+                  codesign -d -r- "$app" 2>/dev/null | grep -i "certificate leaf = H\"$CODESIGN_IDENTITY\""
 
             - name: Generate release notes from commits
               if: steps.release_state.outputs.published != 'true'
