@@ -229,7 +229,7 @@ final class WallpaperModel: ObservableObject {
     var sceneSaveWorkItems: [String: DispatchWorkItem] = [:]
     var sceneSaveGenerations: [String: UUID] = [:]
     /// Video path → states kept for comparison in the editor; pruning keeps their files.
-    @Published var sceneComparisonSnapshots: [String: SceneDocument] = [:]
+    @Published var sceneComparisonSnapshots: [String: [SceneDocument]] = [:]
     /// nil until the editor first needs them.
     @Published var userScenePresets: [ScenePreset]?
     /// Where the user's presets live; tests point it elsewhere.

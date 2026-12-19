@@ -69,7 +69,7 @@ extension SceneEditorView {
             Label(model.localizedString("プリセット"), systemImage: "wand.and.stars")
         }
         .fixedSize()
-        .disabled(target == nil || model.scenePresetTrial != nil)
+        .disabled(target == nil || reviewing)
         .help(model.localizedString(
             target == nil
                 ? "ロックしていない画像レイヤーを選ぶと、プリセットを使えます"
@@ -80,10 +80,14 @@ extension SceneEditorView {
         }
     }
 
-    private func tryScenePreset(_ preset: ScenePreset, layer: SceneLayer, path: String) {
+    func tryScenePreset(_ preset: ScenePreset, layer: SceneLayer, path: String) {
         endSceneEditorTool()
         scenePreviewController.isComparing = false
-        model.beginScenePresetTrial(preset, layerID: layer.id, path: path)
+        showsGallery = true
+        galleryEffects = false
+        gallerySearch = ""
+        selectedSceneKeyframeID = nil
+        model.beginScenePresetTrial(preset, layerID: layer.id, path: path, adding: addingPreset)
     }
 
     // MARK: - Trial bar
@@ -99,27 +103,52 @@ extension SceneEditorView {
                 Text(String(format: model.localizedString("「%@」を試しています"), trial.preset.name))
                     .font(.headline)
                 Spacer(minLength: 0)
+                Picker(
+                    model.localizedString("適用"),
+                    selection: Binding(get: { trial.adding }, set: { adding in
+                        addingPreset = adding
+                        model.beginScenePresetTrial(
+                            trial.preset,
+                            layerID: trial.layerID,
+                            path: trial.path,
+                            adding: adding
+                        )
+                    })
+                ) {
+                    Text(model.localizedString("追加")).tag(true)
+                    Text(model.localizedString("置き換え")).tag(false)
+                }.labelsHidden().pickerStyle(.segmented).fixedSize()
                 Button(model.localizedString("やめる")) {
                     model.endScenePresetTrial()
+                    addingPreset = true
                 }
                 .keyboardShortcut(.cancelAction)
                 Button(model.localizedString("適用")) {
                     let layerID = trial.layerID
                     model.applyScenePresetTrial()
                     selectSceneLayer(layerID)
+                    showsGallery = false
+                    if let applied = model.sceneDocumentsByPath[path]?.layers
+                        .first(where: { $0.id == layerID })
+                    {
+                        selectedSceneEffectID = applied.effects.last?.id
+                    }
+                    inspectorTab = trial.preset.effects.isEmpty ? .layer : .motion
+                    addingPreset = true
+                    showsInspector = true
                 }
                 .keyboardShortcut(.defaultAction)
             }
             if let kind = trial.preset.builtIn {
-                settingsFootnote(model.localizedString(ScenePreset.summary(of: kind)))
+                Text(model.localizedString(ScenePreset.summary(of: kind))).font(.callout)
             }
-            settingsFootnote(String(
+            if !trial.adding { Text(String(
                 format: model
                     .localizedString(
                         "レイヤー「%@」の動き・奥行き・カーソルの設定を置き換え、粒子のレイヤーがあれば上に追加します。適用したあと ⌘Z で 1 回で元に戻せます。"
                     ),
                 layerName
-            ))
+            )).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true) }
         }
         .padding(10)
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous)

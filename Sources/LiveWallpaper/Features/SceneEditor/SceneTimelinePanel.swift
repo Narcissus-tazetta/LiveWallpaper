@@ -43,12 +43,6 @@ extension SceneEditorView {
             .disabled(scenePreviewController.zoom >= ScenePreviewController.zoomRange.upperBound)
             .help(model.localizedString("拡大表示"))
             .accessibilityLabel(model.localizedString("拡大表示"))
-
-            if case .paint = sceneEditorTool {
-                Toggle(model.localizedString("塗った範囲を表示"), isOn: $sceneMaskPainter.showsOverlay)
-                    .toggleStyle(.checkbox)
-                    .padding(.leading, 8)
-            }
         }
         .buttonStyle(.borderless)
         .padding(.horizontal, 8)
@@ -57,14 +51,18 @@ extension SceneEditorView {
     func sceneComparisonControls(path: String) -> some View {
         HStack(spacing: 12) {
             Button(model.localizedString("比較用に記録")) {
+                comparisonIndex = 0
                 model.recordSceneComparison(path: path)
             }
+            .disabled(reviewing)
             .help(model.localizedString("いまの状態を、あとで見比べるために記録します。保存や取り消しの履歴には影響しません。"))
 
             Toggle(isOn: Binding(
                 get: { scenePreviewController.isComparing },
                 set: { comparing in
                     if comparing {
+                        selectedSceneKeyframeID = nil
+                        finishing = false
                         endSceneEditorTool()
                         model.endScenePresetTrial()
                     }
@@ -74,7 +72,8 @@ extension SceneEditorView {
                 Label(model.localizedString("記録と比べる"), systemImage: "rectangle.split.2x1")
             }
             .toggleStyle(.button)
-            .disabled(model.sceneComparisonSnapshots[path] == nil)
+            .disabled(model.sceneComparisonSnapshots[path] == nil || model
+                .scenePresetTrial != nil || finishing)
             .help(model.localizedString("オンの間、記録した状態をプレビューに表示します。"))
         }
         .buttonStyle(.borderless)

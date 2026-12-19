@@ -991,7 +991,8 @@ extension WallpaperModel {
         guard let document = sceneDocumentsByPath[path] else {
             return
         }
-        sceneComparisonSnapshots[path] = document
+        let previous = sceneComparisonSnapshots[path] ?? []
+        sceneComparisonSnapshots[path] = [document] + previous.filter { $0 != document }.prefix(2)
     }
 
     func removeSceneLayer(id: UUID, path: String) {
@@ -1079,8 +1080,8 @@ extension WallpaperModel {
         var used = SceneStore.referencedFiles(of: document)
         used.insert("scene.json")
         used.insert("properties.json")
-        let snapshots = (sceneHistories[path]?.snapshots ?? []) + [sceneComparisonSnapshots[path]]
-            .compactMap { $0 }
+        let snapshots = (sceneHistories[path]?.snapshots ?? []) +
+            (sceneComparisonSnapshots[path] ?? [])
         for snapshot in snapshots {
             used.formUnion(SceneStore.referencedFiles(of: snapshot))
         }

@@ -215,6 +215,59 @@ final class ScenePresetTests: XCTestCase {
         }
     }
 
+    func testAddingSnowKeepsPaintAndSwitchingTrialsDiscardsTheFirstPreview() throws {
+        var layer = try paintedPhoto()
+        var water = SceneEffect(kind: .waterFlow)
+        water.flowFile = try SceneStore.writePaintImage(
+            [UInt8](repeating: 255, count: 8 * 8 * 4), width: 8, height: 8, target: .flow,
+            videoPath: video.path
+        )
+        layer.effects.append(water)
+        var original = scene
+        original.layers[0] = layer
+        model.updateScene(original, path: video.path, coalescing: false)
+        for kind in [ScenePreset.BuiltIn.cherryBlossoms, .fallingSnow] {
+            model.beginScenePresetTrial(
+                .builtIn(kind, localize: { $0 }),
+                layerID: layer.id,
+                path: video.path,
+                adding: true
+            )
+        }
+        XCTAssertEqual(scene, original)
+        let trial = try XCTUnwrap(model.scenePresetTrial)
+        XCTAssertEqual(trial.document.layers.count, 3)
+        XCTAssertEqual(trial.document.layers.first, layer)
+        model.applyScenePresetTrial()
+        XCTAssertEqual(scene.layers.first, layer)
+        XCTAssertEqual(scene.layers.count, 3)
+        model.undoScene(path: video.path)
+        XCTAssertEqual(scene, original)
+        model.beginScenePresetTrial(
+            .builtIn(.fallingSnow, localize: { $0 }),
+            layerID: layer.id,
+            path: video.path,
+            adding: false
+        )
+        model.applyScenePresetTrial()
+        XCTAssertTrue(scene.layers[0].effects.isEmpty)
+    }
+
+    func testComparisonKeepsThreeDistinctVersionsAndCanUndoRestore() throws {
+        for seconds in [5, 10, 15, 20, 20] {
+            var changed = scene
+            changed.loopSeconds = seconds
+            model.updateScene(changed, path: video.path)
+            model.recordSceneComparison(path: video.path)
+        }
+        let records = try XCTUnwrap(model.sceneComparisonSnapshots[video.path])
+        XCTAssertEqual(records.map(\.loopSeconds), [20, 15, 10])
+        model.updateScene(records[2], path: video.path, coalescing: false)
+        XCTAssertEqual(scene.loopSeconds, 10)
+        model.undoScene(path: video.path)
+        XCTAssertEqual(scene.loopSeconds, 20)
+    }
+
     func testTrialLeavesTheSceneAndApplyIsOneUndoStep() {
         let before = scene
         let layerID = scene.layers[0].id

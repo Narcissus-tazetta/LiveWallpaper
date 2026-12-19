@@ -63,9 +63,29 @@ struct SceneEditorView: View {
     @State var scenePresetIncludesParticles = true
     @State var scenePresetPendingDeletion: ScenePreset?
     @State var selectedSceneLinkID: UUID?
+    @AppStorage("sceneGalleryWidth") var galleryWidth = 298.0
+    @AppStorage("sceneInspectorWidth") var inspectorWidth = 354.0
+    @AppStorage("sceneTimelineHeight") var timelineHeight = 0.0
+    @State var timelineDrag = 0.0
+    @State var galleryDrag = 0.0
+    @State var inspectorDrag = 0.0
+    @State var showsInspector = true
+    @State var showsGallery = false
+    @State var showsTracks = false
+    @State var finishing = false
+    @State var comparisonIndex = 0
+    @State var gallerySearch = ""
+    @State var galleryEffects = false
+    @State var effectCategory = SceneEffectCategory.all
+    @State var addingPreset = true
+    @State var anchorPin: Bool?
     @State var inspectorTab: SceneInspectorTab = .layer
     @State var hoveredSceneLayerID: UUID?
     @AppStorage("sceneEditorShowsHints") var showsSceneHints = false
+
+    var reviewing: Bool {
+        finishing || scenePreviewController.isComparing || model.scenePresetTrial?.path == path
+    }
 
     var body: some View {
         wallpaperSceneEditorPanel

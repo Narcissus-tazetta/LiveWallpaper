@@ -192,7 +192,8 @@ extension ScenePreset {
     func applied(
         to document: SceneDocument,
         layerID: UUID,
-        fileNames: [String: String] = [:]
+        fileNames: [String: String] = [:],
+        adding: Bool = false
     ) -> (document: SceneDocument, guide: ScenePresetGuide)? {
         guard let index = document.layers.firstIndex(where: { $0.id == layerID }),
               document.layers[index].kind == .image
@@ -203,7 +204,7 @@ extension ScenePreset {
         var layer = document.layers[index]
         var steps: [ScenePresetStep] = []
 
-        layer.effects = effects.map { item in
+        let incoming = effects.map { item in
             var effect = item.effect.remappingFiles(fileNames)
             // Fresh ids: the same preset can be applied to several layers, and the
             // editor finds effects and pins by id.
@@ -227,14 +228,17 @@ extension ScenePreset {
             }
             return effect
         }
-        layer.parallaxDepth = parallaxDepth
-        layer.cursorMask = cursorMask
-        layer.depthStrength = depthStrength
-        layer.depthFollowsCursor = depthFollowsCursor
-        layer.depthAutoMotion = depthAutoMotion
-        layer.depthAutoCycles = depthAutoCycles
-        if wantsDepth, layer.depthFile == nil {
-            steps.append(.estimateDepth)
+        layer.effects = adding ? layer.effects + incoming : incoming
+        if !adding || parallaxDepth != 0 { layer.parallaxDepth = parallaxDepth }
+        if !adding || cursorMask != nil { layer.cursorMask = cursorMask }
+        if !adding || wantsDepth {
+            layer.depthStrength = depthStrength
+            layer.depthFollowsCursor = depthFollowsCursor
+            layer.depthAutoMotion = depthAutoMotion
+            layer.depthAutoCycles = depthAutoCycles
+            if wantsDepth, layer.depthFile == nil {
+                steps.append(.estimateDepth)
+            }
         }
         document.layers[index] = layer
 
@@ -250,7 +254,7 @@ extension ScenePreset {
             return copy
         }
         document.layers.insert(contentsOf: added, at: index + 1)
-        let addedIDs = Set(layer.effects.map(\.id) + added.map(\.id))
+        let addedIDs = Set(incoming.map(\.id) + added.map(\.id))
         return (
             document,
             ScenePresetGuide(presetName: name, layerID: layerID, steps: steps, addedIDs: addedIDs)

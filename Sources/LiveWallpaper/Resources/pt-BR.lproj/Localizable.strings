@@ -1779,3 +1779,15 @@
 "天気予報を取得中…" = "Carregando a previsão…";
 "モデル内のカメラを使う" = "Usar a câmera do modelo";
 "シーンを全画面プレビュー" = "Prévia da cena em tela cheia";
+"置き換え" = "Substituir";
+"完成プレビュー" = "Prévia da mesa";
+"自動保存" = "Salvamento automático";
+"時間軸" = "Linha do tempo";
+"編集に戻る" = "Voltar à edição";
+"動きの見本帳" = "Galeria de movimentos";
+"この状態に戻す" = "Restaurar esta versão";
+"1周 %.1f 秒" = "%.1f s por ciclo";
+"該当する動きがありません" = "Nenhum movimento encontrado";
+"選択・移動" = "Selecionar e mover";
+"最新の記録" = "Mais recente";
+"見本を試す" = "Testar predefinição";

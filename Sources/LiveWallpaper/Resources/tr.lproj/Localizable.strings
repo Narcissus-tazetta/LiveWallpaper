@@ -1779,3 +1779,15 @@
 "天気予報を取得中…" = "Hava tahmini yükleniyor…";
 "モデル内のカメラを使う" = "Modelin kamerasını kullan";
 "シーンを全画面プレビュー" = "Sahneyi tam ekranda önizle";
+"置き換え" = "Değiştir";
+"完成プレビュー" = "Masaüstü önizlemesi";
+"自動保存" = "Otomatik kayıt";
+"時間軸" = "Zaman çizelgesi";
+"編集に戻る" = "Düzenlemeye dön";
+"動きの見本帳" = "Hareket galerisi";
+"この状態に戻す" = "Bu sürümü geri yükle";
+"1周 %.1f 秒" = "Döngü başına %.1f sn";
+"該当する動きがありません" = "Eşleşen hareket yok";
+"選択・移動" = "Seç ve taşı";
+"最新の記録" = "En yeni";
+"見本を試す" = "Ön ayarı dene";

@@ -53,17 +53,88 @@ extension SceneEditorView {
         let selectedLayer = selectedID.flatMap { id in document.layers.first { $0.id == id } }
 
         VStack(spacing: 0) {
-            if #unavailable(macOS 14.0) {
-                sceneEditorToolbarRow(path: path, selectedLayer: selectedLayer)
-                Divider()
+            sceneWorkspaceBar(layer: selectedLayer)
+            Divider()
+            GeometryReader { area in
+                // Reserve the tool rail, dividers and enough canvas for the playback controls.
+                let budget = max(510, area.size.width - 47 - 390)
+                let right = min(inspectorWidth, budget - (showsGallery ? 170 : 0))
+                let left = min(galleryWidth, budget - (showsInspector ? right : 0))
+                let leftLimit = budget - (showsInspector ? right : 0)
+                let rightLimit = budget - (showsGallery ? left : 0)
+                let leftWidth = min(max(left + galleryDrag, 170), leftLimit)
+                let rightWidth = min(max(right - inspectorDrag, 340), rightLimit)
+                HStack(spacing: 0) {
+                    if !finishing, !scenePreviewController.isComparing {
+                        sceneToolRail
+                        Divider()
+                        if showsGallery {
+                            sceneGallery(layer: selectedLayer)
+                                .frame(width: leftWidth)
+                            ScenePanelDivider(
+                                title: model.localizedString("動きの見本帳"),
+                                size: left,
+                                limit: 170 ... leftLimit,
+                                translation: $galleryDrag,
+                                saved: $galleryWidth
+                            )
+                        }
+                    }
+                    VStack(spacing: 0) {
+                        sceneCanvasColumn(path: path, document: document, selectedID: selectedID)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        if showsTracks, !reviewing, sceneEditorTool == nil {
+                            let limit = 27.0 ... max(27, Double(area.size.height) - 240)
+                            let initial = min(108, Double(document.layers.count) * 27)
+                            let height = min(
+                                limit.upperBound,
+                                timelineHeight > 0 ? timelineHeight : max(27, initial)
+                            )
+                            ScenePanelDivider(
+                                title: model.localizedString("時間軸"),
+                                size: height,
+                                limit: limit,
+                                translation: $timelineDrag,
+                                saved: $timelineHeight,
+                                axis: .vertical
+                            )
+                            sceneTracks(document: document, selectedID: selectedID)
+                                .frame(height: min(
+                                    max(height + timelineDrag, limit.lowerBound),
+                                    limit.upperBound
+                                ))
+                        }
+                    }
+                    if showsInspector, !finishing, !scenePreviewController.isComparing {
+                        ScenePanelDivider(
+                            title: model.localizedString("インスペクタ"),
+                            size: right,
+                            limit: 340 ... rightLimit,
+                            translation: $inspectorDrag,
+                            saved: $inspectorWidth,
+                            trailing: true
+                        )
+                        VSplitView {
+                            sceneInspectorColumn(
+                                path: path,
+                                document: document,
+                                selectedLayer: selectedLayer
+                            )
+                            .frame(minHeight: 160, maxHeight: .infinity)
+                            sceneLayerList(path: path, document: document, selectedID: selectedID)
+                                .frame(minHeight: 128, idealHeight: 210, maxHeight: .infinity)
+                        }
+                        .frame(width: rightWidth)
+                        .disabled(reviewing || sceneEditorTool != nil)
+                    }
+                }
             }
-            HSplitView {
-                sceneLayerList(path: path, document: document, selectedID: selectedID)
-                    .frame(minWidth: 200, idealWidth: 240, maxWidth: 360, maxHeight: .infinity)
-                sceneCanvasColumn(path: path, document: document, selectedID: selectedID)
-                    .frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
-                sceneInspectorColumn(path: path, document: document, selectedLayer: selectedLayer)
-                    .frame(minWidth: 340, idealWidth: 380, maxWidth: 540, maxHeight: .infinity)
+            if case let .paint(_, kind) = sceneEditorTool {
+                Divider()
+                scenePaintBar(kind: kind).padding(.horizontal, 14).padding(.vertical, 8)
+            }
+            if let trial = model.scenePresetTrial, trial.path == path {
+                scenePresetTrialBar(trial).padding(.horizontal, 12)
             }
             Divider()
             sceneStatusBar(path: path)
@@ -77,13 +148,13 @@ extension SceneEditorView {
                     syncScenePainterWithDocument(path: path)
                 }
                 .keyboardShortcut("z", modifiers: .command)
-                .disabled(!model.canUndoScene(path: path))
+                .disabled(reviewing || !model.canUndoScene(path: path))
                 Button("") {
                     model.redoScene(path: path)
                     syncScenePainterWithDocument(path: path)
                 }
                 .keyboardShortcut("z", modifiers: [.command, .shift])
-                .disabled(!model.canRedoScene(path: path))
+                .disabled(reviewing || !model.canRedoScene(path: path))
             }
             .opacity(0)
             .accessibilityHidden(true)
@@ -92,7 +163,7 @@ extension SceneEditorView {
         .navigationSubtitle(model.localizedString("シーンエディタ"))
         .toolbar {
             ToolbarItem(placement: .principal) {
-                sceneZoomControls()
+                sceneZoomControls().disabled(finishing)
             }
             // Separate items, so each group gets its own capsule with room around its text.
             ToolbarItem(placement: .primaryAction) {
@@ -115,7 +186,7 @@ extension SceneEditorView {
     /// macOS 13 has no way to put the toolbar into the window, so it is a row of the content.
     private func sceneEditorToolbarRow(path: String, selectedLayer: SceneLayer?) -> some View {
         HStack(spacing: 12) {
-            sceneZoomControls()
+            sceneZoomControls().disabled(finishing)
             Spacer(minLength: 8)
             sceneHintsToggle()
             sceneComparisonControls(path: path)
@@ -144,7 +215,7 @@ extension SceneEditorView {
             } label: {
                 Image(systemName: "arrow.uturn.backward")
             }
-            .disabled(!model.canUndoScene(path: path))
+            .disabled(reviewing || !model.canUndoScene(path: path))
             .iconHelp(model.localizedString("取り消す(⌘Z)"))
 
             Button {
@@ -153,7 +224,7 @@ extension SceneEditorView {
             } label: {
                 Image(systemName: "arrow.uturn.forward")
             }
-            .disabled(!model.canRedoScene(path: path))
+            .disabled(reviewing || !model.canRedoScene(path: path))
             .iconHelp(model.localizedString("やり直す(⇧⌘Z)"))
         }
         .fixedSize()
@@ -168,13 +239,21 @@ extension SceneEditorView {
         selectedID: UUID?
     ) -> some View {
         let comparison = scenePreviewController.isComparing ? model
-            .sceneComparisonSnapshots[path] : nil
+            .sceneComparisonSnapshots[path]?.dropFirst(comparisonIndex).first : nil
         let trial = model.scenePresetTrial.flatMap { $0.path == path ? $0 : nil }
-        let isEditable = comparison == nil && trial == nil
+        let isEditable = !reviewing
         let fixedTime = selectedID
             .flatMap { id in document.layers.first { $0.id == id } }
             .flatMap { selectedSceneKeyframe(in: $0) }
             .map { $0.time * Double(document.loopSeconds) }
+        let crop = finishing ? model.screenVisibleRegion(
+            path: path,
+            screenID: nil,
+            videoAspectRatio: document.aspectRatio
+        ) : nil
+        let previewAspect = crop
+            .map { document.aspectRatio * $0.width / $0.height } ??
+            (comparison ?? trial?.document ?? document).aspectRatio
         let visibleRegions = model.desktopVisibleRegions(
             path: path,
             videoAspectRatio: document.aspectRatio
@@ -204,7 +283,8 @@ extension SceneEditorView {
                 markers: isEditable ? scenePreviewMarkers(document: document, layerID: selectedID) :
                     [],
                 fixedTime: fixedTime,
-                visibleRegions: visibleRegions,
+                visibleRegions: finishing ? [] : visibleRegions,
+                desktopCrop: crop,
                 onScriptIssues: { issues in
                     if model
                         .sceneScriptIssues[path] !=
@@ -212,7 +292,7 @@ extension SceneEditorView {
                 },
                 onScriptLogs: { model.receiveSceneScriptLogs($0, path: path) }
             )
-            .aspectRatio(CGFloat(document.aspectRatio), contentMode: .fit)
+            .aspectRatio(CGFloat(previewAspect), contentMode: .fit)
             .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 4, style: .continuous)
@@ -257,9 +337,10 @@ extension SceneEditorView {
                     .simulatedCursor != nil
             )
             .accessibilityLabel(model.localizedString("プレビュー"))
-            .padding(24)
+            .overlay { if finishing { desktopChrome } }
+            .padding(finishing ? 0 : 10)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(nsColor: .underPageBackgroundColor))
+            .background(Color(white: 0.085))
             .task(id: path) {
                 if let trial = model.scenePresetTrial, trial.path != path {
                     model.endScenePresetTrial()
@@ -274,8 +355,8 @@ extension SceneEditorView {
             VStack(alignment: .leading, spacing: 8) {
                 scenePlaybackBar(
                     path: path,
-                    document: document,
-                    selectedID: selectedID,
+                    document: comparison ?? trial?.document ?? document,
+                    selectedID: reviewing ? nil : selectedID,
                     fixedTime: fixedTime
                 )
                 sceneCanvasHint(
@@ -300,15 +381,25 @@ extension SceneEditorView {
     ) -> some View {
         if comparison != nil {
             settingsFootnote(model.localizedString("記録した状態を、いまと同じ時刻・カーソル位置で表示しています。編集内容は変わりません。"))
-        } else if let trial {
-            scenePresetTrialBar(trial)
-        } else if case let .paint(_, kind) = sceneEditorTool {
-            scenePaintBar(kind: kind)
+        } else if trial != nil || finishing {
+            EmptyView()
+        } else if case .paint = sceneEditorTool {
+            EmptyView()
         } else if case .pickCenter = sceneEditorTool {
-            settingsFootnote(model.localizedString("プレビューをクリックして、中心にする位置を選びます。"))
+            HStack { Text(model.localizedString("プレビューをクリックして、中心にする位置を選びます。")); toolDone }
         } else if case .addPins = sceneEditorTool {
-            settingsFootnote(model
-                .localizedString("プレビューをクリックすると、その位置にピンを追加します。最初のピンは固定、それ以降は揺らすピンになります。"))
+            HStack {
+                Picker(model.localizedString("ピン"), selection: $anchorPin) {
+                    Text(model.localizedString("自動")).tag(Bool?.none)
+                    Text(model.localizedString("固定")).tag(Optional(true))
+                    Text(model.localizedString("揺れ")).tag(Optional(false))
+                }.pickerStyle(.segmented)
+                toolDone
+            }
+            if anchorPin == nil {
+                Text(model.localizedString("プレビューをクリックすると、その位置にピンを追加します。最初のピンは固定、それ以降は揺らすピンになります。"))
+                    .font(.callout)
+            }
         } else {
             settingsFootnote(
                 model
@@ -317,7 +408,7 @@ extension SceneEditorView {
                     )
             )
         }
-        if visibleRegions.contains(where: { $0.width < 0.999 || $0.height < 0.999 }) {
+        if !finishing, visibleRegions.contains(where: { $0.width < 0.999 || $0.height < 0.999 }) {
             settingsFootnote(model.localizedString("暗い部分は、デスクトップでは画面の外になり表示されません。"))
         }
     }
@@ -330,6 +421,14 @@ extension SceneEditorView {
         selectedLayer: SceneLayer?
     ) -> some View {
         VStack(spacing: 0) {
+            HStack {
+                Label(model.localizedString("インスペクタ"), systemImage: "slider.horizontal.3")
+                    .font(.headline)
+                Spacer()
+                Button { showsInspector = false } label: {
+                    Image(systemName: "sidebar.right")
+                }.buttonStyle(.borderless).iconHelp(model.localizedString("閉じる"))
+            }.padding(.horizontal, 12).frame(height: 34)
             Picker(model.localizedString("インスペクタ"), selection: $inspectorTab) {
                 Text(model.localizedString("レイヤー")).tag(SceneInspectorTab.layer)
                 Text(model.localizedString("動き")).tag(SceneInspectorTab.motion)
@@ -367,9 +466,9 @@ extension SceneEditorView {
         document: SceneDocument,
         selectedLayer: SceneLayer?
     ) -> some View {
+        scenePresetGuideCard(path: path, document: document)
         switch inspectorTab {
         case .layer:
-            scenePresetGuideCard(path: path, document: document)
             if let layer = selectedLayer {
                 sceneInspectorLayerHeader(path: path, layer: layer)
                 sceneLayerInspector(path: path, layer: layer)
@@ -383,6 +482,13 @@ extension SceneEditorView {
         case .motion:
             if let layer = selectedLayer {
                 sceneInspectorLayerHeader(path: path, layer: layer)
+                HStack {
+                    Button(model.localizedString("時間で動かす")) {
+                        showsTracks = true
+                        inspectorTab = .layer
+                    }
+                    Button(model.localizedString("ループの長さ")) { inspectorTab = .scene }
+                }
                 sceneEffectsSection(path: path, layer: layer)
                     .disabled(layer.isLocked)
             } else {
@@ -478,6 +584,7 @@ extension SceneEditorView {
 
     private func sceneStatusBar(path: String) -> some View {
         HStack(spacing: 12) {
+            if !reviewing { Text(model.localizedString("自動保存")).font(.callout).bold() }
             sceneStatusRow(path: path)
             if let message = model.sceneErrorMessage {
                 Text(message)
@@ -487,7 +594,7 @@ extension SceneEditorView {
             }
         }
         .padding(.horizontal, 14)
-        .frame(height: 26)
+        .frame(minHeight: 30)
         .help(model.localizedString("変更はすぐに壁紙へ反映されます。ロック画面とスクリーンセーバーでは、カーソルに反応していない状態で表示されます。"))
     }
 
@@ -559,7 +666,7 @@ extension SceneEditorView {
             }
             Spacer(minLength: 0)
         }
-        .font(.caption)
+        .font(.callout)
         .foregroundColor(.secondary)
     }
 
@@ -712,22 +819,35 @@ extension SceneEditorView {
                     }
             } else {
                 HStack(spacing: 6) {
-                    Text(layer.name)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .foregroundColor(layer.isVisible ? .primary : .secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .help(layer.name)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(layer.name)
+                        if !layer.effects.isEmpty {
+                            Text(layer.effects.map(sceneEffectDisplayName).joined(separator: " · "))
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .foregroundColor(layer.isVisible ? .primary : .secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .help(layer.name)
                     if layer.cursorMask != nil {
                         Image(systemName: "circle.dashed")
                             .foregroundColor(.secondary)
                             .help(model.localizedString("カーソルで透かす"))
                     }
                     if !layer.effects.isEmpty {
-                        Image(systemName: "wind")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                            .help(model.localizedString("動き"))
+                        Button {
+                            selectSceneLayer(layer.id)
+                            inspectorTab = .motion
+                            showsInspector = true
+                        } label: {
+                            Text(String(layer.effects.count)).font(.callout.monospacedDigit())
+                        }
+                        .buttonStyle(.borderless)
+                        .help(layer.effects.map(sceneEffectDisplayName).joined(separator: " · "))
+                        .accessibilityLabel(layer.effects.map(sceneEffectDisplayName)
+                            .joined(separator: " · "))
                     }
                 }
                 .contentShape(Rectangle())
@@ -771,10 +891,10 @@ extension SceneEditorView {
             }
         }
         .padding(.horizontal, 6)
-        .frame(height: 32)
+        .frame(height: 38)
         .background(
             RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(isSelected ? Color.primary.opacity(0.12) : hoveredSceneLayerID == layer
+                .fill(isSelected ? Color.accentColor.opacity(0.23) : hoveredSceneLayerID == layer
                     .id ? Color.primary.opacity(0.05) : Color.clear)
         )
         .contextMenu {
@@ -868,7 +988,9 @@ extension SceneEditorView {
             // A model is drawn into the canvas with its own material, which no blend mode, parallax
             // or mask reaches.
             if layer.kind != .model {
-                sceneLayerCompositingControls(path: path, layer: layer)
+                DisclosureGroup(model.localizedString("合成")) {
+                    sceneLayerCompositingControls(path: path, layer: layer)
+                }
             }
             sceneLayoutControls(path: path, layer: layer)
             // The cut-out and depth work on one still picture; a video layer has none.

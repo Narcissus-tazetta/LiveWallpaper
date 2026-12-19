@@ -153,9 +153,15 @@ extension SceneEditorView {
                     in: SceneEffect.cyclesRange
                 ) {
                     Text(String(
+                        format: model.localizedString("1周 %.1f 秒"),
+                        locale: model.appLocale,
+                        Double(loopSeconds) / Double(particles.cycles)
+                    ))
+                    .help(String(
                         format: model.localizedString("ループ %1$d 秒の間に %2$d 回"),
                         locale: model.appLocale,
-                        loopSeconds, particles.cycles
+                        loopSeconds,
+                        particles.cycles
                     ))
                     .font(.caption.monospacedDigit())
                 }

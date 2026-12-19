@@ -1779,3 +1779,15 @@
 "天気予報を取得中…" = "Loading forecast…";
 "モデル内のカメラを使う" = "Use the model’s camera";
 "シーンを全画面プレビュー" = "Preview Scene Full Screen";
+"置き換え" = "Replace";
+"完成プレビュー" = "Desktop Preview";
+"自動保存" = "Autosave";
+"時間軸" = "Timeline";
+"編集に戻る" = "Back to Editing";
+"動きの見本帳" = "Motion Gallery";
+"この状態に戻す" = "Restore This Version";
+"1周 %.1f 秒" = "%.1f s per cycle";
+"該当する動きがありません" = "No matching motions";
+"選択・移動" = "Select and Move";
+"最新の記録" = "Latest";
+"見本を試す" = "Try a preset";

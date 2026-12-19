@@ -1779,3 +1779,15 @@
 "天気予報を取得中…" = "Đang tải dự báo thời tiết…";
 "モデル内のカメラを使う" = "Dùng camera của mô hình";
 "シーンを全画面プレビュー" = "Xem trước cảnh toàn màn hình";
+"置き換え" = "Thay thế";
+"完成プレビュー" = "Xem trước màn hình";
+"自動保存" = "Tự động lưu";
+"時間軸" = "Dòng thời gian";
+"編集に戻る" = "Quay lại chỉnh sửa";
+"動きの見本帳" = "Thư viện chuyển động";
+"この状態に戻す" = "Khôi phục phiên bản này";
+"1周 %.1f 秒" = "%.1f giây mỗi chu kỳ";
+"該当する動きがありません" = "Không tìm thấy chuyển động";
+"選択・移動" = "Chọn và di chuyển";
+"最新の記録" = "Mới nhất";
+"見本を試す" = "Thử mẫu";

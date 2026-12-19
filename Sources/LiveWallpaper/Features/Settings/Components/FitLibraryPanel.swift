@@ -12,10 +12,6 @@ extension SettingsView {
             model.bakeSceneNowIfPending(path: previous)
         }
         fitEditor.selectVideo(path: path)
-        // An open scene editor follows the library, as the other editors do.
-        if model.isScene(path: path), SceneEditorSession.shared.path != nil {
-            SceneEditorSession.shared.open(path: path, bringToFront: false)
-        }
         syncEditorSubMode()
     }
 

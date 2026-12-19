@@ -73,7 +73,7 @@ extension SceneEditorView {
                 var pin = ScenePin(
                     x: Double(point.x),
                     y: Double(point.y),
-                    isAnchor: effect.pins.isEmpty
+                    isAnchor: anchorPin ?? effect.pins.isEmpty
                 )
                 pin.direction = 90
                 effect.pins.append(pin)
@@ -94,7 +94,12 @@ extension SceneEditorView {
         sceneEditorTool = nil
     }
 
+    var toolDone: some View {
+        Button(model.localizedString("完了")) { endSceneEditorTool() }.keyboardShortcut(.cancelAction)
+    }
+
     func endSceneEditorTool() {
+        anchorPin = nil
         sceneMaskPainter.end()
         sceneEditorTool = nil
     }
@@ -111,15 +116,30 @@ extension SceneEditorView {
                     Text(model.localizedString("消す")).tag(SceneMaskPainter.Tool.erase)
                 }
                 .labelsHidden()
-                .pickerStyle(.menu)
-                .frame(maxWidth: SceneInspectorMetrics.menuMaxWidth)
-
+                .pickerStyle(.segmented)
+                Toggle(model.localizedString("塗った範囲を表示"), isOn: $sceneMaskPainter.showsOverlay)
+            }
+            HStack {
                 Text(model.localizedString("筆の大きさ"))
                 Slider(value: $sceneMaskPainter.brushSize, in: 0.01 ... 0.3)
                     .accessibilityLabel(model.localizedString("筆の大きさ"))
+                SceneNumberField(
+                    title: model.localizedString("筆の大きさ"),
+                    value: sceneMaskPainter.brushSize,
+                    factor: 100,
+                    unit: "%",
+                    range: 0.01 ... 0.3
+                ) { sceneMaskPainter.brushSize = $0 }
                 Text(model.localizedString("硬さ"))
                 Slider(value: $sceneMaskPainter.hardness, in: 0 ... 1)
                     .accessibilityLabel(model.localizedString("硬さ"))
+                SceneNumberField(
+                    title: model.localizedString("硬さ"),
+                    value: sceneMaskPainter.hardness,
+                    factor: 100,
+                    unit: "%",
+                    range: 0 ... 1
+                ) { sceneMaskPainter.hardness = $0 }
             }
             HStack(spacing: 8) {
                 if kind.isGrey {
@@ -136,7 +156,7 @@ extension SceneEditorView {
                 }
                 .keyboardShortcut(.defaultAction)
             }
-            settingsFootnote(model.localizedString(scenePaintHint(kind)))
+            Text(model.localizedString(scenePaintHint(kind))).font(.callout)
         }
     }
 
@@ -161,49 +181,9 @@ extension SceneEditorView {
                 Text(model.localizedString("動き"))
                     .font(.headline)
                 Spacer(minLength: 0)
-                Menu {
-                    Section(model.localizedString("揺れ")) {
-                        sceneAddEffectButton(.shake, path: path, layerID: layer.id)
-                        sceneAddEffectButton(.sway, path: path, layerID: layer.id)
-                        sceneAddEffectButton(.swing, path: path, layerID: layer.id)
-                    }
-                    Section(model.localizedString("水")) {
-                        sceneAddEffectButton(.waves, path: path, layerID: layer.id)
-                        sceneAddEffectButton(.ripple, path: path, layerID: layer.id)
-                        sceneAddEffectButton(.waterFlow, path: path, layerID: layer.id)
-                    }
-                    Section(model.localizedString("パペット")) {
-                        sceneAddEffectButton(.puppet, path: path, layerID: layer.id)
-                    }
-                    Section(model.localizedString("流れ・回転・明滅")) {
-                        sceneAddEffectButton(.scroll, path: path, layerID: layer.id)
-                        sceneAddEffectButton(.drift, path: path, layerID: layer.id)
-                        sceneAddEffectButton(.cloudMotion, path: path, layerID: layer.id)
-                        sceneAddEffectButton(.spin, path: path, layerID: layer.id)
-                        sceneAddEffectButton(.twirl, path: path, layerID: layer.id)
-                        sceneAddEffectButton(.pulse, path: path, layerID: layer.id)
-                    }
-                    Section(model.localizedString("画像エフェクト")) {
-                        ForEach(SceneBuiltInEffect.allCases) { builtIn in
-                            Button(model.localizedString(builtIn.title)) {
-                                let effect = builtIn.makeEffect()
-                                updateSceneLayerEffects(path: path, layerID: layer.id) {
-                                    $0.append(effect)
-                                }
-                                selectedSceneEffectID = effect.id
-                            }
-                        }
-                    }
-                    Section(model.localizedString("細かく設定できる動き")) {
-                        // A shader effect needs a renderGraph only an import supplies; added by
-                        // hand it would be empty.
-                        ForEach(
-                            SceneEffectKind.allCases.filter { $0.runsOnRealTime && $0 != .shader },
-                            id: \.self
-                        ) { kind in
-                            sceneAddEffectButton(kind, path: path, layerID: layer.id)
-                        }
-                    }
+                Button {
+                    endSceneEditorTool()
+                    openEffectGallery()
                 } label: {
                     Label(model.localizedString("動きを追加"), systemImage: "plus")
                 }
@@ -280,20 +260,6 @@ extension SceneEditorView {
                     }
                 }
             }
-        }
-    }
-
-    private func sceneAddEffectButton(
-        _ kind: SceneEffectKind,
-        path: String,
-        layerID: UUID
-    ) -> some View {
-        Button(sceneEffectName(kind)) {
-            guard let effect = model.makeSceneEffect(kind, path: path) else {
-                return
-            }
-            updateSceneLayerEffects(path: path, layerID: layerID) { $0.append(effect) }
-            selectedSceneEffectID = effect.id
         }
     }
 
@@ -423,9 +389,15 @@ extension SceneEditorView {
                             in: SceneEffect.cyclesRange
                         ) {
                             Text(String(
+                                format: model.localizedString("1周 %.1f 秒"),
+                                locale: model.appLocale,
+                                Double(loopSeconds) / Double(effect.cycles)
+                            ))
+                            .help(String(
                                 format: model.localizedString("ループ %1$d 秒の間に %2$d 回"),
                                 locale: model.appLocale,
-                                loopSeconds, effect.cycles
+                                loopSeconds,
+                                effect.cycles
                             ))
                             .font(.caption.monospacedDigit())
                         }
@@ -518,7 +490,7 @@ extension SceneEditorView {
                         }
                     }
                     if effect.flowFile == nil {
-                        settingsFootnote(model.localizedString("向きを描くまでは動きません。"))
+                        Text(model.localizedString("向きを描くまでは動きません。")).foregroundStyle(.orange)
                     }
                 }
                 if effect.kind.usesFixedEdge {
@@ -640,7 +612,7 @@ extension SceneEditorView {
             }
         }
         if effect.pins.isEmpty {
-            settingsFootnote(model
+            Text(model
                 .localizedString("固定するピンで動かさない所を押さえ、揺らすピンで動かしたい所を指定します。ピンが無い間は動きません。"))
         }
         ForEach(Array(effect.pins.enumerated()), id: \.element.id) { index, pin in
@@ -898,7 +870,7 @@ extension SceneEditorView {
         }
     }
 
-    private func updateSceneLayerEffects(
+    func updateSceneLayerEffects(
         path: String,
         layerID: UUID,
         _ change: (inout [SceneEffect]) -> Void

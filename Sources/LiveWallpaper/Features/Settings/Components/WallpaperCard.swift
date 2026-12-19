@@ -184,6 +184,19 @@ extension SettingsView {
                         .truncationMode(.middle)
                         .frame(maxWidth: .infinity, alignment: .leading)
 
+                    if model.isScene(path: path), playlistEditingID == nil {
+                        Button {
+                            SceneEditorSession.shared.open(path: path)
+                        } label: {
+                            Label(
+                                model.localizedString("シーンエディタを開く"),
+                                systemImage: "wand.and.stars"
+                            )
+                            .labelStyle(.iconOnly)
+                        }
+                        .buttonStyle(.borderless)
+                        .help(model.localizedString("シーンエディタを開く"))
+                    }
                     if let playlistEditingID {
                         playlistMembershipCheckbox(path: path, playlistID: playlistEditingID)
                     }
@@ -275,6 +288,12 @@ extension SettingsView {
 
     @ViewBuilder
     func wallpaperCardMenuItems(path: String) -> some View {
+        if model.isScene(path: path) {
+            Button(model.localizedString("シーンエディタを開く")) {
+                SceneEditorSession.shared.open(path: path)
+            }
+            Divider()
+        }
         Button(model.localizedString("デスクトップに設定")) {
             withMotion {
                 model.stopExternalWallpaper()

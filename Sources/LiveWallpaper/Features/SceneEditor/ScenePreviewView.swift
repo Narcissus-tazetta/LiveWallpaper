@@ -46,6 +46,7 @@ struct ScenePreviewView: NSViewRepresentable {
     var fixedTime: Double?
     /// What each screen shows on the desktop, in canvas UV; the rest is dimmed.
     var visibleRegions: [CGRect] = []
+    var desktopCrop: CGRect?
     var onScriptIssues: (([SceneScriptIssue]) -> Void)?
     var onScriptLogs: (([UUID: String]) -> Void)?
 
@@ -66,7 +67,10 @@ struct ScenePreviewView: NSViewRepresentable {
             view?.layoutOverlays()
         }
         view.sceneLayer?.renderer?.showsPaintTint = painter?.showsOverlay ?? true
-        view.sceneLayer?.viewport = controller.viewport
+        view.locksViewport = desktopCrop != nil
+        view.sceneLayer?.viewport = desktopCrop.map {
+            SIMD4(Float($0.minX), Float($0.minY), Float($0.width), Float($0.height))
+        } ?? controller.viewport
         view.sceneLayer?.timeOfDay = controller.simulatedTimeOfDay ?? document.timeOfDay(at: Date())
         view.sceneLayer?.simulatedCursor = controller.simulatedCursor
         view.sceneLayer?.scriptIssueHandler = onScriptIssues
@@ -100,6 +104,7 @@ final class ScenePreviewNSView: NSView {
     }
 
     weak var controller: ScenePreviewController?
+    var locksViewport = false
     var interaction: ScenePreviewInteraction = .hover {
         didSet {
             if interaction != oldValue {
@@ -653,6 +658,7 @@ final class ScenePreviewNSView: NSView {
     // MARK: - Zoom and pan (viewing only, never the wallpaper's placement)
 
     override func magnify(with event: NSEvent) {
+        guard !locksViewport else { return }
         guard let controller, let canvas = canvasPoint(of: event) else {
             return
         }
@@ -663,6 +669,7 @@ final class ScenePreviewNSView: NSView {
     }
 
     override func scrollWheel(with event: NSEvent) {
+        guard !locksViewport else { return }
         guard let controller else {
             super.scrollWheel(with: event)
             return
@@ -689,7 +696,7 @@ final class ScenePreviewNSView: NSView {
     }
 
     private func beginPanIfZoomed(_ event: NSEvent) {
-        if let controller, controller.zoom > 1 {
+        if !locksViewport, let controller, controller.zoom > 1 {
             drag = .pan(from: layerPoint(of: event))
         }
     }

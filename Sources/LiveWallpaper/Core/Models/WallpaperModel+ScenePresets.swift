@@ -7,6 +7,7 @@ struct ScenePresetTrial: Equatable {
     let layerID: UUID
     /// Stored name → copy in the scene folder, held by sceneFilesInUse meanwhile.
     let fileNames: [String: String]
+    let adding: Bool
     var document: SceneDocument
 }
 
@@ -39,7 +40,12 @@ extension WallpaperModel {
     // MARK: - Trying
 
     /// Shows the preset applied to the layer on the editor's preview.
-    func beginScenePresetTrial(_ preset: ScenePreset, layerID: UUID, path: String) {
+    func beginScenePresetTrial(
+        _ preset: ScenePreset,
+        layerID: UUID,
+        path: String,
+        adding: Bool = false
+    ) {
         endScenePresetTrial()
         guard let document = sceneDocumentsByPath[path] else {
             return
@@ -66,14 +72,19 @@ extension WallpaperModel {
         for name in fileNames.values {
             retainSceneFile(folder.appendingPathComponent(name))
         }
-        guard let applied = preset.applied(to: document, layerID: layerID, fileNames: fileNames)
+        guard let applied = preset.applied(
+            to: document,
+            layerID: layerID,
+            fileNames: fileNames,
+            adding: adding
+        )
         else {
             releaseTrialFiles(fileNames, path: path)
             return
         }
         scenePresetTrial = ScenePresetTrial(
             path: path, preset: preset, layerID: layerID, fileNames: fileNames,
-            document: applied.document
+            adding: adding, document: applied.document
         )
     }
 
@@ -86,7 +97,7 @@ extension WallpaperModel {
               let applied = trial.preset.applied(
                   to: document,
                   layerID: trial.layerID,
-                  fileNames: trial.fileNames
+                  fileNames: trial.fileNames, adding: trial.adding
               )
         else {
             endScenePresetTrial()
@@ -109,7 +120,7 @@ extension WallpaperModel {
               let applied = trial.preset.applied(
                   to: document,
                   layerID: trial.layerID,
-                  fileNames: trial.fileNames
+                  fileNames: trial.fileNames, adding: trial.adding
               )
         else {
             endScenePresetTrial()
