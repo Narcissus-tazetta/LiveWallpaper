@@ -10,7 +10,6 @@ Playback pauses while other windows cover your wallpaper to reduce the load whil
 
 [Install](#install) · [Community Store](#community-store) · [Screenshots](#screenshots) · [User guide](docs/USER_GUIDE.md)
 
-<video src="https://github.com/user-attachments/assets/b5f19e23-928b-4f37-a03b-d229949b905a" width="720" controls loop muted playsinline></video>
 
 [Watch the demo](https://github.com/user-attachments/assets/b5f19e23-928b-4f37-a03b-d229949b905a)
 
