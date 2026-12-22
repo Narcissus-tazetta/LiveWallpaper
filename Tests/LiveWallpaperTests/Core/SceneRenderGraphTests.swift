@@ -76,7 +76,8 @@ final class SceneRenderGraphTests: XCTestCase {
         input: MTLTexture,
         time: Double = 0,
         values: [String: Double] = [:],
-        audio: SceneAudioSpectrum? = nil
+        audio: SceneAudioSpectrum? = nil,
+        lendingFrom pool: SceneTexturePool? = nil
     ) throws -> [UInt8] {
         let queue = try XCTUnwrap(device.makeCommandQueue())
         let command = try XCTUnwrap(queue.makeCommandBuffer())
@@ -87,8 +88,10 @@ final class SceneRenderGraphTests: XCTestCase {
             cursor: nil,
             values: values,
             audio: audio,
+            lendsOutput: pool != nil,
             commandBuffer: command
         )
+        defer { pool?.release(result) }
         let length = result.width * result.height * 4
         let buffer = try XCTUnwrap(device.makeBuffer(length: length, options: .storageModeShared))
         let blit = try XCTUnwrap(command.makeBlitCommandEncoder())
@@ -331,6 +334,52 @@ final class SceneRenderGraphTests: XCTestCase {
             )
             pool.endFrame()
         }
+    }
+
+    func testALentOutputDoesNotChangeFramesThatDependOnHistory() throws {
+        let device = try device()
+        let pool = SceneTexturePool()
+        let graph = historyThroughIntermediateGraph()
+        let plain = try SceneRenderGraphRenderer(graph: graph, device: device)
+        let lending = try SceneRenderGraphRenderer(graph: graph, device: device, pool: pool)
+        XCTAssertFalse(plain.canLendOutput)
+        XCTAssertTrue(lending.canLendOutput)
+        let texture = try input(device)
+        for frame in 0 ..< 6 {
+            // Whether a frame lends can change from one to the next.
+            XCTAssertEqual(
+                try render(
+                    lending, device: device, input: texture,
+                    lendingFrom: frame % 3 == 2 ? nil : pool
+                ),
+                try render(plain, device: device, input: texture),
+                "frame \(frame)"
+            )
+        }
+    }
+
+    func testAGraphThatHandsItsInputOnHasNoOutputToLend() throws {
+        let device = try device()
+        var graph = graph(fragment: "")
+        graph.targets = []
+        graph.passes = []
+        graph.output = "input"
+        let renderer = try SceneRenderGraphRenderer(
+            graph: graph, device: device, pool: SceneTexturePool()
+        )
+        XCTAssertFalse(renderer.canLendOutput)
+        let pixels = try render(renderer, device: device, input: input(device))
+        XCTAssertEqual(Array(pixels.prefix(4)), [64, 0, 0, 255])
+    }
+
+    func testAnOutputThatCarriesItsLastFrameIsNotLent() {
+        var graph = graph(fragment: "")
+        XCTAssertTrue(graph.overwritesOutput)
+        graph.passes[0].draw?.clears = false
+        XCTAssertFalse(graph.overwritesOutput)
+        graph.passes[0].draw?.clears = nil
+        graph.passes[0].draw?.textures.append(.init(index: 1, source: "work"))
+        XCTAssertFalse(graph.overwritesOutput)
     }
 
     func testIndexedCommandsKeepTheMaximumMaskCoverage() throws {

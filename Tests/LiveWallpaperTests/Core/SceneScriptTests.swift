@@ -66,9 +66,11 @@ final class SceneScriptTests: XCTestCase {
             "function update(c){while(true){}}",
             "function update(c){while(true){try{while(true){}}catch(e){}}}",
             "function update(c){return [{get id(){while(true){}}}]}",
+            // Strict-mode tail calls do not grow JavaScriptCore's stack: this one runs
+            // out of time instead.
             "function update(c){function f(){return f()};return f()}",
+            "function update(c){function f(){return 1+f()};return f()}",
             "function update(c){let a=[];for(;;)a.push(new Array(10000).fill(1))}",
-            "function update(c){return /^(a+)+$/.test('a'.repeat(100000)+'x')}",
             "while(true){}; function update(c){return []}"
         ]
         for source in sources {
@@ -79,6 +81,20 @@ final class SceneScriptTests: XCTestCase {
             )
             XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - start, 0.5, source)
         }
+    }
+
+    /// JavaScriptCore checks its time limit outside regular expressions, so a
+    /// catastrophic one stops only once the engine's own backtracking limit gives up
+    /// (about a second without JIT). The helper is restarted if one runs longer.
+    func testCatastrophicRegularExpressionsStillEnd() {
+        let source = "function update(c){return /^(a+)+$/.test('a'.repeat(100000)+'x')}"
+        let start = ProcessInfo.processInfo.systemUptime
+        XCTAssertThrowsError(try SceneFrameEvaluator().evaluate(
+            scene(source),
+            input: .rest,
+            timeOfDay: .day
+        ))
+        XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - start, 5)
     }
 
     func testNoHostAccessOrNonDeterministicAPIs() throws {
@@ -265,7 +281,9 @@ final class SceneScriptTests: XCTestCase {
             "function update(c){return import('std')}",
             "function update(c){__lwjs_evalModule('m', 'export const x=1');return []}",
             "function update(c){return new Promise(r=>r([]))}",
-            "function update(c){return [{id:c.targets[0].id,get values(){(async()=>{await 0})();return {opacity:1}}}]}"
+            // JavaScriptCore runs what an await left behind before the evaluation
+            // returns, so it cannot outlive it, but it still has to stop in time.
+            "function update(c){(async()=>{await 0; while(true){}})(); return []}"
         ] {
             XCTAssertThrowsError(
                 try SceneFrameEvaluator().evaluate(scene(source), input: .rest, timeOfDay: .day),
@@ -375,7 +393,7 @@ final class SceneScriptTests: XCTestCase {
     func testBakesAllowFramesSlowerThanTheScreenButStopEndlessCode() throws {
         let slow =
             scene(
-                "function update(c){let x=0;for(let i=0;i<1e6;i++)x+=i;return [{id:c.targets[0].id,values:{offsetX:x>0?0.1:0}}]}"
+                "function update(c){let x=0;for(let i=0;i<5e7;i++)x+=i;return [{id:c.targets[0].id,values:{offsetX:x>0?0.1:0}}]}"
             )
         XCTAssertThrowsError(try SceneFrameEvaluator().evaluate(
             slow,

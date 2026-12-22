@@ -239,17 +239,12 @@ extension SceneRenderer {
             }
             close()
 
-            try ensureAccumulation(
-                width: target.width,
-                height: target.height,
-                format: target.pixelFormat
-            )
             var source: MTLTexture?
             var nextIndex = 0
 
             for (segIndex, segment) in segments.enumerated() {
                 let isLast = (segIndex == segments.count - 1)
-                let destination = isLast ? target : accumulation[nextIndex]
+                let destination = try isLast ? target : intermediate(nextIndex, like: target)
 
                 switch segment {
                 case let .models(models):

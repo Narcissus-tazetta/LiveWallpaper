@@ -284,7 +284,7 @@ final class SceneMaskPainter: ObservableObject {
         }
     }
 
-    private func pushPreview() {
+    func pushPreview() {
         guard let target else {
             return
         }

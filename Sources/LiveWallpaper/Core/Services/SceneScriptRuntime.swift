@@ -1,7 +1,7 @@
 import CoreFoundation
 import Foundation
 import OSLog
-import QuickJS
+import SceneScriptEngine
 import simd
 
 final class SceneScriptRuntime {
@@ -9,7 +9,7 @@ final class SceneScriptRuntime {
         let script: SceneScript
         var lastTime: Double?
         var hasStarted = false
-        let pointer: OpaquePointer
+        let handle: SceneScriptHostProgram
         var memoryBytes: Int
         /// Set after a run instead of measuring: the measurement walks the whole heap
         /// and only matters once another script needs the total.
@@ -20,31 +20,34 @@ final class SceneScriptRuntime {
     /// A start that ran out of time is tried again with this many times more, up to the cap,
     /// since a large bundle needs the time to finish loading however often it is retried.
     private static let maximumStartScale = 10.0
-    /// The messages of running out of time: Bridge.c's for one script, and evaluate's
-    /// for the frame.
+    /// The messages of running out of time: the engine's for one script, evaluate's for
+    /// the frame, and the helper's when it stopped and took the script with it.
     private static let timeLimitMessages: Set = [
-        "Execution time limit exceeded",
-        "Frame execution time limit exceeded"
+        SceneScriptProgram.timeLimitMessage,
+        "Frame execution time limit exceeded",
+        helperStoppedMessage
     ]
+    private static let helperStoppedMessage = "The script helper stopped"
+    private let host: SceneScriptHost
     private var programs: [UUID: Program] = [:]
     private var startScales: [UUID: Double] = [:]
     private(set) var logs: [UUID: String] = [:]
 
+    init(host: SceneScriptHost = SceneScriptHosts.make()) {
+        self.host = host
+    }
+
     deinit {
         for (id, program) in programs {
-            destroy(program.pointer, id: id, reason: "deinit")
+            destroy(program, id: id, reason: "deinit")
         }
     }
 
-    /// The crash this traces aborts inside lwjs_destroy's final GC; the line goes out
-    /// first so the log shows which destroy it was and what led to it.
-    private func destroy(_ pointer: OpaquePointer, id: UUID, reason: String, detail: String = "") {
+    private func destroy(_ program: Program, id: UUID, reason: String, detail: String = "") {
         AppLog.sceneScript
             .info(
-                "destroy begin script=\(id.uuidString, privacy: .public) reason=\(reason, privacy: .public) memory=\(lwjs_memory_usage(pointer)) \(detail, privacy: .public)"
+                "destroy script=\(id.uuidString, privacy: .public) reason=\(reason, privacy: .public) memory=\(program.memoryBytes) \(detail, privacy: .public)"
             )
-        lwjs_destroy(pointer)
-        AppLog.sceneScript.info("destroy end script=\(id.uuidString, privacy: .public)")
     }
 
     func prepare(_ script: SceneScript) throws {
@@ -72,71 +75,31 @@ final class SceneScriptRuntime {
               script.modules?
               .allSatisfy({ !$0.key.contains("\0") && !$0.value.contains("\0") }) != false
         else { throw issue("Script bundle exceeds supported limits", script: script) }
-        if let old = programs.removeValue(forKey: script.id) { destroy(
-            old.pointer,
-            id: script.id,
-            reason: "source changed"
-        ) }
-        var error: UnsafeMutablePointer<CChar>?
-        let pointer: OpaquePointer?
-        if let modules = script.modules {
-            let data = try JSONSerialization.data(withJSONObject: modules, options: [.sortedKeys])
-            pointer = script.source.withCString { source in
-                String(decoding: data, as: UTF8.self).withCString { lwjs_compile_modules(
-                    source,
-                    $0,
-                    &error
-                ) }
-            }
-        } else {
-            pointer = script.source.withCString { lwjs_compile($0, &error) }
+        if let old = programs.removeValue(forKey: script.id) {
+            destroy(old, id: script.id, reason: "source changed")
         }
-        if let error {
-            defer { lwjs_free_string(error) }
-            throw issue(String(cString: error), script: script)
+        let handle: SceneScriptHostProgram
+        do {
+            handle = try host.compile(source: script.source, modules: script.modules)
+        } catch let error as SceneScriptEngineError {
+            throw issue(error.message, script: script)
         }
-        let memory = lwjs_memory_usage(pointer!)
+        let memory = handle.memoryUsage()
         guard programs.keys.reduce(memory, { $0 + memoryBytes(of: $1) }) <= Self.maximumMemoryBytes
         else {
-            destroy(pointer!, id: script.id, reason: "memory limit")
+            destroy(
+                Program(script: script, handle: handle, memoryBytes: memory),
+                id: script.id,
+                reason: "memory limit"
+            )
             throw SceneScriptIssue(
                 scriptID: script.id,
                 name: script.name,
                 message: "Combined script memory limit exceeded (128 MiB)"
             )
         }
-        programs[script.id] = Program(script: script, pointer: pointer!, memoryBytes: memory)
+        programs[script.id] = Program(script: script, handle: handle, memoryBytes: memory)
     }
-
-    /// Reached from Bridge.c's storage(), on the thread running the script.
-    private static let storageHandler: lwjs_storage_handler =
-        { opaque, operation, global, key, keyLength, value, valueLength, result, resultLength in
-            let session = Unmanaged<SceneScriptStorage.Session>.fromOpaque(opaque!)
-                .takeUnretainedValue()
-            let name = key.map { Data(bytes: $0, count: keyLength) } ?? Data()
-            let area = session.area(global: global != 0)
-            switch operation {
-            case 0:
-                guard let found = session.store.get(name, in: area) else { return -1 }
-                let buffer = malloc(max(found.count, 1))!
-                found.copyBytes(to: buffer.assumingMemoryBound(to: UInt8.self), count: found.count)
-                result!.pointee = buffer.assumingMemoryBound(to: CChar.self)
-                resultLength!.pointee = found.count
-                return -1
-            case 1:
-                guard let value else { return 0 }
-                return session.store
-                    .set(name, Data(bytes: value, count: valueLength), in: area) ? 1 : 0
-            case 2:
-                return session.store.delete(name, in: area) ? 1 : 0
-            default:
-                session.store.clear(global == 2 ? [
-                    session.area(global: true),
-                    session.area(global: false)
-                ] : [area])
-                return 1
-            }
-        }
 
     /// Stops the script after `perScript` seconds, or at `deadline` when that comes first.
     func evaluate(
@@ -147,16 +110,7 @@ final class SceneScriptRuntime {
     ) throws -> SceneScriptOutput {
         do {
             if script.modules != nil {
-                if let previous = programs[script.id]?.lastTime, elapsedTime < previous {
-                    destroy(
-                        programs.removeValue(forKey: script.id)!.pointer,
-                        id: script.id,
-                        reason: "time went backwards",
-                        detail: "previous=\(previous) now=\(elapsedTime)"
-                    )
-                    try prepare(script)
-                }
-                programs[script.id]!.lastTime = elapsedTime
+                try restartIfTimeWentBackwards(script, elapsedTime: elapsedTime)
             }
             guard let program = programs[script.id] else {
                 throw failure("Script not prepared")
@@ -170,44 +124,32 @@ final class SceneScriptRuntime {
                 min(remaining, perScript),
                 min(moduleStart * startScale, moduleStartLimit)
             ) : min(remaining, perScript)
-            var error: UnsafeMutablePointer<CChar>?
             let otherMemory = programs.keys.filter { $0 != script.id }
                 .reduce(0) { $0 + memoryBytes(of: $1) }
-            lwjs_set_memory_limit(
-                program.pointer,
-                min(64 * 1024 * 1024, Self.maximumMemoryBytes - otherMemory)
-            )
-            let pointer = program.pointer
-            lwjs_set_storage(
-                pointer,
-                Self.storageHandler,
-                Unmanaged.passUnretained(storage).toOpaque()
-            )
             guard !input.bytes.isEmpty else {
                 throw failure("Empty script input")
             }
-            var outputLength = 0
-            let result: UnsafeMutablePointer<CChar>? = withExtendedLifetime(storage) {
-                input.bytes.withUnsafeBufferPointer { buffer -> UnsafeMutablePointer<CChar>? in
-                    lwjs_evaluate(
-                        pointer,
-                        buffer.baseAddress!,
-                        budget,
-                        &outputLength,
-                        &error
-                    )
-                }
+            let (evaluation, lost) = program.handle.evaluate(
+                input: input.bytes,
+                budget: budget,
+                memoryLimit: min(64 * 1024 * 1024, Self.maximumMemoryBytes - otherMemory),
+                storage: storage
+            )
+            if lost {
+                // The helper stopped (a crash, or it stopped answering and was restarted):
+                // every program it held is gone and starts again on the next frame.
+                logs[script.id] = evaluation.logs
+                destroyAll(reason: "helper stopped")
+                throw failure(Self.helperStoppedMessage)
             }
-            lwjs_set_storage(pointer, nil, nil)
             programs[script.id]?.hasStarted = true
-            if let error {
-                defer { lwjs_free_string(error) }
-                logs[script.id] = String(cString: lwjs_logs(program.pointer))
-                let message = String(cString: error)
-                // The interrupt is uncatchable and the bundle keeps its animation clocks in
-                // JavaScript, so a run cut short mid-frame leaves a usable program; throwing
-                // it away would restart every animation from its initial frame. A run cut
-                // short while the modules were still initializing is half-built, though.
+            if let message = evaluation.error {
+                logs[script.id] = evaluation.logs
+                // The watchdog's stop is uncatchable and the bundle keeps its animation
+                // clocks in JavaScript, so a run cut short mid-frame leaves a usable
+                // program; throwing it away would restart every animation from its initial
+                // frame. A run cut short while the modules were still initializing is
+                // half-built, though.
                 if script.modules != nil, !starting, Self.timeLimitMessages.contains(message) {
                     throw failure(message)
                 }
@@ -215,7 +157,7 @@ final class SceneScriptRuntime {
                     startScales[script.id] = min(startScale * 2, Self.maximumStartScale)
                 }
                 destroy(
-                    programs.removeValue(forKey: script.id)!.pointer,
+                    programs.removeValue(forKey: script.id)!,
                     id: script.id,
                     reason: Self.timeLimitMessages
                         .contains(message) ? "time limit" : "script error",
@@ -223,25 +165,20 @@ final class SceneScriptRuntime {
                 )
                 throw failure(message)
             }
-            guard let result else {
+            guard let result = evaluation.output else {
                 throw failure("Script evaluation returned no output")
             }
-            defer { lwjs_free_string(result) }
-            logs[script.id] = String(cString: lwjs_logs(program.pointer))
+            logs[script.id] = evaluation.logs
             programs[script.id]?.memoryIsStale = true
-            let outputBytes = UnsafeRawBufferPointer(start: result, count: outputLength)
             var output: Any
-            if outputBytes.first == SceneScriptOutputReader.magic {
-                guard let decoded = SceneScriptOutputReader.read(outputBytes) else {
-                    throw failure("Malformed script output (\(outputLength) bytes)")
+            if result.first == SceneScriptOutputReader.magic {
+                guard let decoded = result.withUnsafeBytes({ SceneScriptOutputReader.read($0) })
+                else {
+                    throw failure("Malformed script output (\(result.count) bytes)")
                 }
                 output = decoded
             } else {
-                output = try JSONSerialization.jsonObject(with: Data(
-                    bytesNoCopy: result,
-                    count: outputLength,
-                    deallocator: .none
-                ))
+                output = try JSONSerialization.jsonObject(with: Data(result))
             }
             var warnings: [String] = []
             var meshes: [SceneMeshFrame] = []
@@ -273,11 +210,12 @@ final class SceneScriptRuntime {
                     throw failure("output.warnings: expected at most 16 messages of at most 1 KiB")
                 }
                 warnings = list
-                var length = 0
-                let bytes = lwjs_meshes(programs[script.id]!.pointer, &length)
-                meshes = try Self.readMeshes(bytes, length: length)
-                let modelBytes = lwjs_models(programs[script.id]!.pointer, &length)
-                models = try Self.readModels(modelBytes, length: length)
+                meshes = try evaluation.meshes.withUnsafeBufferPointer {
+                    try Self.readMeshes($0.baseAddress, length: $0.count)
+                }
+                models = try evaluation.models.withUnsafeBufferPointer {
+                    try Self.readModels($0.baseAddress, length: $0.count)
+                }
                 output = wrapped["adjustments"] as Any
             }
             return try SceneScriptOutput(
@@ -297,9 +235,29 @@ final class SceneScriptRuntime {
         }
     }
 
+    private func restartIfTimeWentBackwards(_ script: SceneScript, elapsedTime: Double) throws {
+        if let previous = programs[script.id]?.lastTime, elapsedTime < previous {
+            destroy(
+                programs.removeValue(forKey: script.id)!,
+                id: script.id,
+                reason: "time went backwards",
+                detail: "previous=\(previous) now=\(elapsedTime)"
+            )
+            try prepare(script)
+        }
+        programs[script.id]!.lastTime = elapsedTime
+    }
+
+    private func destroyAll(reason: String) {
+        for (id, program) in programs {
+            destroy(program, id: id, reason: reason)
+        }
+        programs.removeAll()
+    }
+
     private func memoryBytes(of id: UUID) -> Int {
         if programs[id]!.memoryIsStale {
-            programs[id]!.memoryBytes = lwjs_memory_usage(programs[id]!.pointer)
+            programs[id]!.memoryBytes = programs[id]!.handle.memoryUsage()
             programs[id]!.memoryIsStale = false
         }
         return programs[id]!.memoryBytes
@@ -322,7 +280,7 @@ final class SceneScriptRuntime {
 
     func retainPrograms(for ids: Set<UUID>) {
         for id in Array(programs.keys) where !ids.contains(id) {
-            destroy(programs.removeValue(forKey: id)!.pointer, id: id, reason: "retain")
+            destroy(programs.removeValue(forKey: id)!, id: id, reason: "retain")
         }
         logs = logs.filter { ids.contains($0.key) }
         startScales = startScales.filter { ids.contains($0.key) }

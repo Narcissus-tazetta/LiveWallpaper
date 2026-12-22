@@ -1,38 +1,29 @@
 import Foundation
 @testable import LiveWallpaper
-import QuickJS
+import SceneScriptEngine
 import XCTest
 
 /// A script's result must reach the app as the same values whether the bridge hands it
 /// over directly or as JSON text.
 final class SceneScriptOutputTests: XCTestCase {
     private func evaluate(_ source: String) throws -> (Any, isDirect: Bool) {
-        var error: UnsafeMutablePointer<CChar>?
-        let program = try XCTUnwrap(
-            source.withCString { lwjs_compile($0, &error) },
-            error.map { String(cString: $0) } ?? ""
-        )
-        defer { lwjs_destroy(program) }
+        let program = try SceneScriptProgram(source: source)
         let emptyObject: [UInt8] = [6, 0, 0, 0, 0]
-        var length = 0
-        let result = emptyObject.withUnsafeBufferPointer { lwjs_evaluate(
-            program,
-            $0.baseAddress!,
-            1,
-            &length,
-            &error
-        ) }
-        guard let result else { throw NSError(
+        let evaluation = emptyObject.withUnsafeBytes {
+            program.evaluate(input: $0, budget: 1, memoryLimit: 64 << 20, storage: nil)
+        }
+        guard let output = evaluation.output else { throw NSError(
             domain: "script",
             code: 0,
-            userInfo: [NSLocalizedDescriptionKey: String(cString: error!)]
+            userInfo: [NSLocalizedDescriptionKey: evaluation.error ?? ""]
         ) }
-        defer { lwjs_free_string(result) }
-        let bytes = UnsafeRawBufferPointer(start: result, count: length)
-        if bytes.first == SceneScriptOutputReader.magic {
-            return try (XCTUnwrap(SceneScriptOutputReader.read(bytes)), true)
+        if output.first == SceneScriptOutputReader.magic {
+            return try (
+                XCTUnwrap(output.withUnsafeBytes { SceneScriptOutputReader.read($0) }),
+                true
+            )
         }
-        return try (JSONSerialization.jsonObject(with: Data(bytes)), false)
+        return try (JSONSerialization.jsonObject(with: Data(output)), false)
     }
 
     private func assertSame(
@@ -111,21 +102,31 @@ final class SceneScriptOutputTests: XCTestCase {
         "{toJSON() { return 5 }}", "{get x() { return 3 }}", "new Proxy({a: 1}, {})",
         "new Boolean(true)",
         "new Number(3)", "new String('s')",
-        "new Float32Array([1, 2])", "[1, , 3]", "Object.create({toJSON() { return 'p' }})", "2**60",
-        "-(2**63)"
+        "new Float32Array([1, 2])", "[1, , 3]", "Object.create({toJSON() { return 'p' }})", "2**60"
     ]
 
+    /// Integral beyond Int64 and below 1e21: JSONSerialization reads the digits as an
+    /// unsigned or decimal number, which the tree cannot hold, so these go as JSON text.
+    private let textValues = [
+        "-(2**63)",
+        "2**63",
+        "2**64",
+        "-(2**69)",
+        "[2**63, 'a\\u0001\\n\"', {k: -0}]",
+        "1e20"
+    ]
+
+    /// Every result is handed over directly, as the values its JSON.stringify text would
+    /// read back as.
     func testDirectResultMatchesJSON() throws {
-        for value in plainValues + specialValues {
+        for value in plainValues + specialValues + textValues {
             let direct = try evaluate("function update(c){ return [\(value)]; }")
-            let json = try evaluate("""
-            function update(c){ const r = [\(
-                value
-            )]; Object.defineProperty(r, 'toJSON', {value() { return this.slice(); }}); return r; }
-            """)
-            XCTAssertFalse(json.isDirect, value)
-            XCTAssertEqual(direct.isDirect, plainValues.contains(value), value)
-            assertSame(direct.0, json.0, value)
+            let text = try evaluate("function update(c){ return [JSON.stringify([\(value)])]; }")
+            let json = try JSONSerialization.jsonObject(
+                with: Data(XCTUnwrap((text.0 as? [Any])?.first as? String).utf8)
+            )
+            XCTAssertEqual(direct.isDirect, !textValues.contains(value), value)
+            assertSame(direct.0, json, value)
         }
     }
 
@@ -272,6 +273,15 @@ final class SceneScriptOutputTests: XCTestCase {
             0x61
         ]
         truncatedString.withUnsafeBytes { buffer in
+            XCTAssertNil(SceneScriptOutputReader.read(buffer))
+        }
+        // Nested arrays deeper than any stringify result
+        let deep: [UInt8] = [SceneScriptOutputReader.magic] + Array(
+            repeating: [6, 1, 0, 0, 0],
+            count: 100_000
+        )
+        .flatMap { $0 } + [0]
+        deep.withUnsafeBytes { buffer in
             XCTAssertNil(SceneScriptOutputReader.read(buffer))
         }
         // Unknown tag 99

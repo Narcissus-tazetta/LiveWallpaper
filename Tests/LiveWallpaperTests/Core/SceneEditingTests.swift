@@ -181,27 +181,50 @@ final class SceneEditingTests: XCTestCase {
         XCTAssertFalse(hidden.isShowingScene)
     }
 
-    private final class WeakLayer { weak var value: SceneMetalLayer? }
-
-    private func disposedPreview(scene: SceneDocument, path: String) -> WeakLayer {
-        let reference = WeakLayer()
-        autoreleasepool {
-            let preview = ScenePreviewNSView(frame: .zero)
-            preview.show(scene, videoPath: path)
-            reference.value = preview.sceneLayer
-            XCTAssertNotNil(reference.value?.renderer)
+    private func waitForRenderer(_ preview: ScenePreviewNSView) async throws {
+        for _ in 0 ..< 200 where preview.sceneLayer?.renderer == nil {
+            try await Task.sleep(nanoseconds: 20_000_000)
         }
-        return reference
+        XCTAssertNotNil(preview.sceneLayer?.renderer)
     }
 
     func testDisposedAnimatedPreviewReleasesItsLayer() async throws {
         let video = directory.appendingPathComponent("preview.mp4")
         let scene = try makeScene(videoURL: video)
-        let reference = disposedPreview(scene: scene, path: video.path)
-        for _ in 0 ..< 20 where reference.value != nil {
+        var preview: ScenePreviewNSView? = ScenePreviewNSView(frame: .zero)
+        preview?.show(scene, videoPath: video.path)
+        try await waitForRenderer(XCTUnwrap(preview))
+        weak var layer = preview?.sceneLayer
+        preview = nil
+        for _ in 0 ..< 20 where layer != nil {
             try await Task.sleep(nanoseconds: 50_000_000)
         }
-        XCTAssertNil(reference.value)
+        XCTAssertNil(layer)
+    }
+
+    func testPreviewBuildsAnotherSceneInTheBackgroundAndAppliesEditsAtOnce() async throws {
+        let first = directory.appendingPathComponent("first.mp4")
+        let second = directory.appendingPathComponent("second.mp4")
+        var scene = try makeScene(videoURL: first)
+        let other = try makeScene(videoURL: second)
+        let preview = ScenePreviewNSView(frame: .zero)
+        preview.show(scene, videoPath: first.path)
+        XCTAssertNil(preview.sceneLayer?.renderer)
+        try await waitForRenderer(preview)
+
+        scene.layers[0].opacity = 0.5
+        preview.show(scene, videoPath: first.path)
+        XCTAssertEqual(preview.sceneLayer?.renderer?.document, scene)
+
+        preview.show(other, videoPath: second.path)
+        XCTAssertNil(preview.sceneLayer?.renderer, "the last scene must not stand in for this one")
+        try await waitForRenderer(preview)
+        XCTAssertEqual(preview.sceneLayer?.videoPath, second.path)
+
+        preview.show(scene, videoPath: first.path)
+        preview.tearDown()
+        try await Task.sleep(nanoseconds: 500_000_000)
+        XCTAssertNil(preview.sceneLayer?.renderer, "a preview closed while building stays empty")
     }
 
     func testForegroundKeepsPlacementAndMotionWithIndependentSelection() throws {
