@@ -3,15 +3,13 @@ import SwiftUI
 
 extension SettingsView {
     static let videoSearchKeywords: [String] = [
+        "動画・音声",
         "動画",
         "メディアを追加",
         "GIF",
         "WebP",
         "APNG",
         "アニメ画像",
-        "クリック貫通を有効にする",
-        "壁紙内のボタンをクリックで操作する",
-        "ログイン時に自動起動する",
         "音声を再生する",
         "音量",
         "書き出し画質",
@@ -21,18 +19,53 @@ extension SettingsView {
         "標準"
     ]
 
-    var videoSettingsSection: some View {
-        Section(header: SettingsSectionHeader(title: model.localizedString("動画"))) {
-            Toggle(model.localizedString("クリック貫通を有効にする"), isOn: clickThroughBinding)
-            Toggle(model.localizedString("壁紙内のボタンをクリックで操作する"), isOn: webInteractionBinding)
-                .disabled(!model.clickThrough)
-            if model.webInteractionEnabled, !AXIsProcessTrusted() {
+    static let mouseSearchKeywords = [
+        "マウス操作", "壁紙のクリック操作", "壁紙がクリックを受け取る", "デスクトップにクリックを通す",
+        "Web壁紙も操作する", "クリック貫通を有効にする", "壁紙内のボタンをクリックで操作する"
+    ]
+
+    var startupSettingsSection: some View {
+        Section(header: SettingsSectionHeader(title: model.localizedString("起動"))) {
+            Toggle(model.localizedString("ログイン時に自動起動する"), isOn: launchAtLoginBinding)
+        }
+    }
+
+    private enum ClickMode {
+        case wallpaper, desktop, interactiveWeb
+    }
+
+    private var clickMode: Binding<ClickMode> {
+        Binding(
+            get: {
+                guard model.clickThrough else { return .wallpaper }
+                return model.webInteractionEnabled ? .interactiveWeb : .desktop
+            },
+            set: { mode in
+                model.setClickThrough(mode != .wallpaper)
+                model.setWebInteractionEnabled(mode == .interactiveWeb)
+            }
+        )
+    }
+
+    var mouseSettingsSection: some View {
+        Section(header: SettingsSectionHeader(title: model.localizedString("マウス操作"))) {
+            Picker(model.localizedString("壁紙のクリック操作"), selection: clickMode) {
+                Text(model.localizedString("壁紙がクリックを受け取る")).tag(ClickMode.wallpaper)
+                Text(model.localizedString("デスクトップにクリックを通す")).tag(ClickMode.desktop)
+                Text(model.localizedString("Web壁紙も操作する")).tag(ClickMode.interactiveWeb)
+            }
+            .pickerStyle(.radioGroup)
+            if clickMode.wrappedValue == .interactiveWeb, !AXIsProcessTrusted() {
                 Text(model.localizedString("アクセシビリティの許可が必要です。システム設定のプライバシーとセキュリティで許可してください。"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 PermissionRepairHelp(model: model)
             }
-            Toggle(model.localizedString("ログイン時に自動起動する"), isOn: launchAtLoginBinding)
+        }
+    }
+
+    var videoSettingsSection: some View {
+        Section(header: SettingsSectionHeader(title: model.localizedString("動画・音声"))) {
             Toggle(model.localizedString("音声を再生する"), isOn: audioEnabledBinding)
 
             LabeledContent(model.localizedString("音量")) {

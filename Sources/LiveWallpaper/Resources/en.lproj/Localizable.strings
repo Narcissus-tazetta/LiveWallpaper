@@ -1797,3 +1797,15 @@
 "時間で切替" = "Switch every";
 "設定先" = "Apply to";
 "壁紙をクリックすると「%@」に設定されます。" = "Click a wallpaper to set it for %@.";
+"保存時の状態に戻す" = "Revert to Saved";
+"位置・ズームを初期化" = "Reset Position and Zoom";
+"個別設定を解除" = "Remove Override";
+"起動" = "Startup";
+"マウス操作" = "Mouse";
+"動画・音声" = "Video and Audio";
+"壁紙のクリック操作" = "Wallpaper clicks";
+"壁紙がクリックを受け取る" = "Send clicks to the wallpaper";
+"デスクトップにクリックを通す" = "Pass clicks through to the desktop";
+"Web壁紙も操作する" = "Also interact with web wallpapers";
+"Storeの壁紙を読み込めませんでした" = "Couldn’t load wallpapers from the Store";
+"起動・マウス操作・動画と音声・言語・アップデート" = "Startup, mouse, video and audio, language, updates";

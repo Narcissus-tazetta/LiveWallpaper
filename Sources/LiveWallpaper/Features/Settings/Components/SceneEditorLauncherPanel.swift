@@ -7,9 +7,7 @@ extension SettingsView {
             if let path = fitEditor.resolvedVideoPath(), model.sceneDocumentsByPath[path] != nil {
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(model.registeredVideoDisplayName(for: path))
-                            .lineLimit(1)
-                            .truncationMode(.middle)
+                        editorWallpaperPicker(path: path)
                         Text(model.localizedString("レイヤー・エフェクト・動きを、大きなプレビューを見ながら編集します。"))
                             .font(.caption)
                             .foregroundColor(.secondary)

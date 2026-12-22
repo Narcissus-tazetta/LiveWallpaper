@@ -1797,3 +1797,15 @@
 "時間で切替" = "Changer toutes les";
 "設定先" = "Appliquer à";
 "壁紙をクリックすると「%@」に設定されます。" = "Cliquez sur un fond pour l’appliquer à « %@ ».";
+"保存時の状態に戻す" = "Version enregistrée";
+"位置・ズームを初期化" = "Réinitialiser position et zoom";
+"個別設定を解除" = "Retirer le réglage local";
+"起動" = "Démarrage";
+"マウス操作" = "Souris";
+"動画・音声" = "Vidéo et audio";
+"壁紙のクリック操作" = "Clics sur le fond";
+"壁紙がクリックを受け取る" = "Envoyer les clics au fond d’écran";
+"デスクトップにクリックを通す" = "Transmettre les clics au bureau";
+"Web壁紙も操作する" = "Interagir aussi avec les fonds web";
+"Storeの壁紙を読み込めませんでした" = "Impossible de charger les fonds du Store";
+"起動・マウス操作・動画と音声・言語・アップデート" = "Démarrage, souris, vidéo et audio, langue, mises à jour";

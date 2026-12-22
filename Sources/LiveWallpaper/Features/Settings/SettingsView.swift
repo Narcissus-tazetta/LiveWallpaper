@@ -30,6 +30,7 @@ struct SettingsView: View {
     @StateObject var remoteThumbnailCache: RemoteThumbnailCache
     @State var editorSubMode: EditorSubMode = .fit
     /// 「他の壁紙へコピー」ピッカーの状態。
+    @State var isEditorWallpaperPickerPresented = false
     @State var isTrimCopyPickerPresented: Bool = false
     @State var trimCopySelection: Set<String> = []
     @State var trimCopySearchText: String = ""
@@ -606,6 +607,14 @@ struct SettingsView: View {
                             .foregroundColor(.orange)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
+                }
+                if settingsSectionVisible(.startup) {
+                    startupSettingsSection
+                    settingsSectionMatchHint(.startup)
+                }
+                if settingsSectionVisible(.mouse) {
+                    mouseSettingsSection
+                    settingsSectionMatchHint(.mouse)
                 }
                 if settingsSectionVisible(.video) {
                     videoSettingsSection

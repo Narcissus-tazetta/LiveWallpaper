@@ -15,6 +15,89 @@ extension SettingsView {
         syncEditorSubMode()
     }
 
+    func editorWallpaperPicker(path: String) -> some View {
+        Button {
+            isEditorWallpaperPickerPresented.toggle()
+        } label: {
+            HStack(spacing: 8) {
+                editorThumbnail(path: path, width: 40)
+                Text(model.registeredVideoDisplayName(for: path))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.caption)
+                    .accessibilityHidden(true)
+            }
+            .padding(.vertical, 3)
+        }
+        .buttonStyle(.bordered)
+        .accessibilityLabel(model.localizedString("壁紙を選択"))
+        .accessibilityValue(model.registeredVideoDisplayName(for: path))
+        .help(model.localizedString("壁紙を選択"))
+        .popover(isPresented: $isEditorWallpaperPickerPresented, arrowEdge: .bottom) {
+            let paths = model.allRegisteredVideoPaths
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        ForEach(paths, id: \.self) { item in
+                            Button {
+                                isEditorWallpaperPickerPresented = false
+                                if item != path {
+                                    selectEditorVideo(path: item)
+                                }
+                            } label: {
+                                HStack(spacing: 10) {
+                                    editorThumbnail(path: item, width: 56)
+                                    Text(model.registeredVideoDisplayName(for: item))
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                    Spacer(minLength: 4)
+                                    if item == path {
+                                        Image(systemName: "checkmark")
+                                            .accessibilityHidden(true)
+                                    }
+                                }
+                                .padding(.horizontal, 8)
+                                .frame(height: 44)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .background(
+                                item == path ? Color.accentColor.opacity(0.2) : Color.clear,
+                                in: RoundedRectangle(cornerRadius: 6)
+                            )
+                            .accessibilityAddTraits(item == path ? .isSelected : [])
+                        }
+                    }
+                }
+                .frame(width: 300, height: CGFloat(min(paths.count, 7)) * 44)
+                .onAppear { proxy.scrollTo(path, anchor: .center) }
+            }
+            .padding(6)
+        }
+        .frame(maxWidth: 320, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func editorThumbnail(path: String, width: CGFloat) -> some View {
+        Group {
+            if let image = thumbnailCache.image(for: path) {
+                Image(nsImage: image)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                Image(systemName: "photo")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .frame(width: width, height: width * 9 / 16)
+        .clipShape(RoundedRectangle(cornerRadius: 4))
+        .accessibilityHidden(true)
+        .onAppear { setThumbnailVisibility(path: path, isVisible: true) }
+        .onDisappear { setThumbnailVisibility(path: path, isVisible: false) }
+        .id(path)
+    }
+
     var wallpaperFitLibraryPanel: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {

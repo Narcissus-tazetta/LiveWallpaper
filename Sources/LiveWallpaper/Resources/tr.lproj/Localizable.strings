@@ -1797,3 +1797,15 @@
 "時間で切替" = "Değişim aralığı";
 "設定先" = "Hedef";
 "壁紙をクリックすると「%@」に設定されます。" = "Duvar kâğıdına tıklayarak “%@” için ayarlayın.";
+"保存時の状態に戻す" = "Kaydedilene dön";
+"位置・ズームを初期化" = "Konum ve yakınlaştırmayı sıfırla";
+"個別設定を解除" = "Özel ayarı kaldır";
+"起動" = "Başlangıç";
+"マウス操作" = "Fare";
+"動画・音声" = "Video ve ses";
+"壁紙のクリック操作" = "Duvar kâğıdı tıklamaları";
+"壁紙がクリックを受け取る" = "Tıklamaları duvar kâğıdına gönder";
+"デスクトップにクリックを通す" = "Tıklamaları masaüstüne ilet";
+"Web壁紙も操作する" = "Web duvar kâğıtlarıyla da etkileş";
+"Storeの壁紙を読み込めませんでした" = "Mağaza duvar kâğıtları yüklenemedi";
+"起動・マウス操作・動画と音声・言語・アップデート" = "Başlangıç, fare, video ve ses, dil, güncellemeler";

@@ -5,6 +5,8 @@ import SwiftUI
 /// 照合時に localizedString を通すことで表示言語でもヒットする。
 extension SettingsView {
     enum SettingsSection: CaseIterable {
+        case startup
+        case mouse
         case video
         case share
         case webWallpaper
@@ -27,6 +29,8 @@ extension SettingsView {
     /// 同じスクロール範囲に強制的に同居させ、変更漏れに気付きやすくするため。
     private static func searchKeywords(for section: SettingsSection) -> [String] {
         switch section {
+        case .startup: return ["起動", "ログイン時に自動起動する"]
+        case .mouse: return mouseSearchKeywords
         case .video: return videoSearchKeywords
         case .share: return shareSearchKeywords
         case .webWallpaper: return webWallpaperSearchKeywords

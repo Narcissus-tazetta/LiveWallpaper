@@ -141,7 +141,7 @@ extension SettingsView {
                 .help(model.localizedString("並び替え"))
             }
 
-            if let errorMessage = storeCatalog.errorMessage {
+            if !storeCatalog.entries.isEmpty, let errorMessage = storeCatalog.errorMessage {
                 Text(errorMessage)
                     .font(.caption)
                     .foregroundColor(.red)
@@ -175,6 +175,26 @@ extension SettingsView {
                         .frame(maxWidth: .infinity, alignment: .center)
                         .padding(.vertical, 40)
                         .transition(.opacity)
+                } else if let error = storeCatalog.errorMessage {
+                    VStack(spacing: 10) {
+                        Image(systemName: "exclamationmark.icloud")
+                            .font(.largeTitle)
+                            .foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
+                        Text(model.localizedString("Storeの壁紙を読み込めませんでした"))
+                            .font(.headline)
+                        Text(error)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: 380)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Button(model.localizedString("再試行")) {
+                            Task { await storeCatalog.reload() }
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 40)
                 } else {
                     SearchEmptyState(
                         isSearchActive: !storeCatalog.searchQuery

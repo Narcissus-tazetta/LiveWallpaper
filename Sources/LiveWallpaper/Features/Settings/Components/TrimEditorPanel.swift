@@ -42,10 +42,7 @@ extension SettingsView {
         let isDirty = wallpaperEditor.isDraftDirty(path: path)
         let duration = draft.assetDuration
 
-        Text(model.registeredVideoDisplayName(for: path))
-            .lineLimit(1)
-            .truncationMode(.middle)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        editorWallpaperPicker(path: path)
 
         if wallpaperEditor.didFailToLoadAsset {
             trimEditorLoadFailure()

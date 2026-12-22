@@ -16,6 +16,7 @@ extension WallpaperModel {
             window.ignoresMouseEvents = enabled
         }
         UserDefaults.standard.set(enabled, forKey: PrefsKey.clickThrough)
+        updateWebInteractionMonitor()
     }
 
     func setDisplayMode(_ mode: DisplayMode) {

@@ -6,10 +6,7 @@ extension SettingsView {
         VStack(alignment: .leading, spacing: 10) {
             if let path = wallpaperEditor.resolvedVideoPath(), !path.isEmpty {
                 HStack(spacing: 10) {
-                    Text(model.registeredVideoDisplayName(for: path))
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    editorWallpaperPicker(path: path)
 
                     Button {
                         model.undoCursorEffects(path: path)

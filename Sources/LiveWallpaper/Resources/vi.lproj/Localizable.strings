@@ -1797,3 +1797,15 @@
 "時間で切替" = "Đổi sau mỗi";
 "設定先" = "Áp dụng cho";
 "壁紙をクリックすると「%@」に設定されます。" = "Bấm vào hình nền để áp dụng cho “%@”.";
+"保存時の状態に戻す" = "Về bản đã lưu";
+"位置・ズームを初期化" = "Đặt lại vị trí và thu phóng";
+"個別設定を解除" = "Bỏ cài đặt riêng";
+"起動" = "Khởi động";
+"マウス操作" = "Chuột";
+"動画・音声" = "Video và âm thanh";
+"壁紙のクリック操作" = "Bấm vào hình nền";
+"壁紙がクリックを受け取る" = "Gửi thao tác bấm đến hình nền";
+"デスクトップにクリックを通す" = "Chuyển thao tác bấm đến màn hình nền";
+"Web壁紙も操作する" = "Tương tác cả với hình nền web";
+"Storeの壁紙を読み込めませんでした" = "Không thể tải hình nền từ Store";
+"起動・マウス操作・動画と音声・言語・アップデート" = "Khởi động, chuột, video và âm thanh, ngôn ngữ, cập nhật";

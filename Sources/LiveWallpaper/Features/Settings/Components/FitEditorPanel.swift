@@ -43,10 +43,7 @@ extension SettingsView {
         let canPanY = panGeometry.maxPan.height > 0.5
 
         HStack(spacing: 10) {
-            Text(model.registeredVideoDisplayName(for: path))
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            editorWallpaperPicker(path: path)
 
             if !fitEditor.screens.isEmpty {
                 Picker(
@@ -61,7 +58,7 @@ extension SettingsView {
                     }
                 }
                 .labelsHidden()
-                .frame(width: 220)
+                .frame(maxWidth: 220, alignment: .trailing)
             }
 
             Button {
@@ -263,7 +260,7 @@ extension SettingsView {
             .buttonStyle(.borderedProminent)
             .disabled(!isDirty)
 
-            Button(model.localizedString("変更を破棄")) {
+            Button(model.localizedString("保存時の状態に戻す")) {
                 fitEditor.discardDraftChanges(path: path, screenID: screenID)
             }
             .buttonStyle(.bordered)
@@ -279,13 +276,13 @@ extension SettingsView {
         hasOverride: Bool
     ) -> some View {
         HStack(spacing: 8) {
-            Button(model.localizedString("リセット")) {
+            Button(model.localizedString("位置・ズームを初期化")) {
                 fitEditor.resetDraft(path: path, screenID: screenID)
             }
             .buttonStyle(.bordered)
             .help(model.localizedString("ズームと位置を初期値に戻します（保存するまで壁紙には反映されません）"))
 
-            Button(model.localizedString("既定値に従う")) {
+            Button(model.localizedString("個別設定を解除")) {
                 fitEditor.clearOverride(path: path, screenID: screenID)
             }
             .buttonStyle(.bordered)
