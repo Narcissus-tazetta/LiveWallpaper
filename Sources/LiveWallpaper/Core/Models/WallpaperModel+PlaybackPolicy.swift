@@ -47,14 +47,17 @@ extension WallpaperModel {
         return .playOnce
     }
 
+    var currentSceneRequiresRealTimePlayback: Bool {
+        currentVideoPath.flatMap { sceneDocumentsByPath[$0]?.requiresRealTimePlayback } ?? false
+    }
+
     func playbackEndBehavior() -> PlaybackEndBehavior {
         Self.playbackEndBehavior(
             entryCount: registeredPlaybackEntries.count,
             pinCurrentVideo: pinCurrentVideo,
             playlistPlaybackEnabled: playlistPlaybackEnabled,
             videoLoopEnabled: videoLoopEnabled,
-            currentRunsInRealTime: currentVideoPath
-                .flatMap { sceneDocumentsByPath[$0]?.requiresRealTimePlayback } ?? false
+            currentRunsInRealTime: currentSceneRequiresRealTimePlayback
         )
     }
 

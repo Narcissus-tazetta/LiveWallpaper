@@ -182,7 +182,9 @@ extension SettingsView {
                         .font(.system(size: 11))
                         .lineLimit(1)
                         .truncationMode(.middle)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
+                        .contentShape(Rectangle())
+                        .onTapGesture(count: 2) { startWallpaperNameEdit(path: path) }
 
                     if model.isScene(path: path), playlistEditingID == nil {
                         Button {
@@ -206,6 +208,8 @@ extension SettingsView {
                     } label: {
                         Image(systemName: "pencil")
                             .font(.system(size: 12, weight: .semibold))
+                            .frame(width: 26, height: 26)
+                            .contentShape(Rectangle())
                             .foregroundColor(.secondary)
                     }
                     .buttonStyle(.plain)

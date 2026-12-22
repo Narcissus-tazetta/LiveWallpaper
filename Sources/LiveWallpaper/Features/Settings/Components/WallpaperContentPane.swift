@@ -737,10 +737,10 @@ extension SettingsView {
 
     private func autoSwitchControl(registeredCount: Int) -> some View {
         HStack(spacing: 8) {
-            Text(model.localizedString("自動で次の壁紙へ"))
+            Text(model.localizedString("時間で切替"))
                 .fixedSize()
                 .accessibilityHidden(true)
-            Picker(model.localizedString("自動で次の壁紙へ"), selection: autoSwitchIntervalBinding) {
+            Picker(model.localizedString("時間で切替"), selection: autoSwitchIntervalBinding) {
                 Text(model.localizedString("オフ")).tag(0)
                 Text(model.localizedString("5分")).tag(5)
                 Text(model.localizedString("15分")).tag(15)
@@ -754,55 +754,39 @@ extension SettingsView {
         }
     }
 
-    @ViewBuilder
-    private func playlistToggleLeading(registeredCount _: Int) -> some View {
-        HStack(spacing: 4) {
-            Toggle(
-                model.localizedString("ループ再生"),
-                isOn: Binding<Bool>(
-                    get: { model.videoLoopEnabled },
-                    set: { model.setVideoLoopEnabled($0) }
-                )
-            )
-            .disabled(!model.isVideoLoopSettingEnabled)
-
-            helpIconButton(for: .videoLoop)
-        }
-
-        Toggle(
-            model.localizedString("プレイリスト連続再生"),
-            isOn: Binding<Bool>(
-                get: { model.playlistPlaybackEnabled },
-                set: { model.setPlaylistPlaybackEnabled($0) }
-            )
+    private var playbackEndSelection: Binding<WallpaperModel.PlaybackEndBehavior> {
+        Binding(
+            get: { model.playbackEndBehavior() },
+            set: { behavior in
+                if behavior != .advancePlaylist {
+                    model.setVideoLoopEnabled(behavior == .loopCurrent)
+                }
+                model.setPlaylistPlaybackEnabled(behavior == .advancePlaylist)
+            }
         )
     }
 
-    @ViewBuilder
-    private func playlistToggleTrailing(registeredCount: Int, showsPin: Bool) -> some View {
-        Toggle(
-            model.localizedString("シャッフル"),
-            isOn: Binding<Bool>(
-                get: { model.shufflePlaybackEnabled },
-                set: { model.setShufflePlaybackEnabled($0) }
-            )
-        )
-        .disabled(
-            !model.playlistPlaybackEnabled
-                || registeredCount < 2
-                || model.pinCurrentVideo
-        )
-
-        if showsPin {
-            Toggle(
-                model.localizedString("この壁紙で固定"),
-                isOn: Binding<Bool>(
-                    get: { model.pinCurrentVideo },
-                    set: { model.setPinCurrentVideo($0) }
+    private func playbackEndControl(registeredCount: Int) -> some View {
+        HStack(spacing: 12) {
+            Picker(model.localizedString("動画の終了時"), selection: playbackEndSelection) {
+                Text(model.localizedString("繰り返す")).tag(WallpaperModel.PlaybackEndBehavior.loopCurrent)
+                Text(model.localizedString("次の壁紙へ")).tag(WallpaperModel.PlaybackEndBehavior.advancePlaylist)
+                Text(model.localizedString("再生を停止"))
+                    .tag(WallpaperModel.PlaybackEndBehavior.playOnce)
+                    .disabled(model.currentSceneRequiresRealTimePlayback)
+            }
+            .fixedSize()
+            if model.playbackEndBehavior() == .advancePlaylist {
+                Toggle(
+                    model.localizedString("シャッフル"),
+                    isOn: Binding(
+                        get: { model.shufflePlaybackEnabled },
+                        set: { model.setShufflePlaybackEnabled($0) }
+                    )
                 )
-            )
-            .transition(Motion.pop)
+            }
         }
+        .disabled(registeredCount < 2 || model.pinCurrentVideo)
     }
 
     @ViewBuilder
@@ -821,63 +805,42 @@ extension SettingsView {
         let registeredCount = model.registeredPlaybackEntries.count
         let showsPin = model.canPinCurrentVideo || model.pinCurrentVideo
         return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                playlistTransportButtons(registeredCount: registeredCount)
+                Spacer()
+                playlistPositionLabel(registeredCount: registeredCount)
+            }
+
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) {
-                    playlistTransportButtons(registeredCount: registeredCount)
-                    Spacer(minLength: 12)
+                HStack(spacing: 16) {
+                    playbackEndControl(registeredCount: registeredCount)
+                    Spacer(minLength: 8)
                     autoSwitchControl(registeredCount: registeredCount)
                 }
                 VStack(alignment: .leading, spacing: 8) {
-                    playlistTransportButtons(registeredCount: registeredCount)
+                    playbackEndControl(registeredCount: registeredCount)
                     autoSwitchControl(registeredCount: registeredCount)
                 }
             }
 
-            // ラベルが長い言語では1行に収まらないため、収まらないときは縦に積む。
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 16) {
-                    playlistToggleLeading(registeredCount: registeredCount)
-                    playlistToggleTrailing(registeredCount: registeredCount, showsPin: showsPin)
-                    Spacer(minLength: 12)
-                    playlistPositionLabel(registeredCount: registeredCount)
-                }
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 16) {
-                        playlistToggleLeading(registeredCount: registeredCount)
-                        Spacer(minLength: 12)
-                        playlistPositionLabel(registeredCount: registeredCount)
-                    }
-                    HStack(spacing: 16) {
-                        playlistToggleTrailing(registeredCount: registeredCount, showsPin: showsPin)
-                    }
-                }
-                VStack(alignment: .leading, spacing: 6) {
-                    playlistToggleLeading(registeredCount: registeredCount)
-                    playlistToggleTrailing(registeredCount: registeredCount, showsPin: showsPin)
-                    playlistPositionLabel(registeredCount: registeredCount)
-                }
-            }
-            .toggleStyle(.checkbox)
-
-            if expandedHelpTopics.contains(.videoLoop) {
-                Text(
-                    model.localizedString(
-                        "動画が1本のときは常にループします。複数あるときは、連続再生中は次の動画へ進みます。"
-                    )
-                )
-                .font(.caption2)
-                .foregroundColor(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .transition(Motion.reveal)
-            }
-
             if showsPin {
-                Text(model.localizedString("固定中は自動で壁紙が切り替わりません。再起動後も固定を維持します。"))
-                    .font(.caption2)
-                    .foregroundColor(.secondary)
-                    .transition(Motion.reveal)
+                HStack(spacing: 12) {
+                    Toggle(
+                        model.localizedString("この壁紙で固定"),
+                        isOn: Binding(
+                            get: { model.pinCurrentVideo },
+                            set: { model.setPinCurrentVideo($0) }
+                        )
+                    )
+                    .fixedSize()
+                    Text(model.localizedString("固定中は自動で壁紙が切り替わりません。再起動後も固定を維持します。"))
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
+        .toggleStyle(.checkbox)
         .motionAnimation(Motion.quick, value: showsPin)
     }
 }

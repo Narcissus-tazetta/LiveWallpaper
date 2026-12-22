@@ -108,7 +108,9 @@ extension SettingsView {
                         .font(.system(size: 10))
                         .lineLimit(1)
                         .truncationMode(.middle)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
+                        .contentShape(Rectangle())
+                        .onTapGesture(count: 2) { startWebWallpaperNameEdit(sourceID: source.id) }
 
                     if let playlistEditingID {
                         webWallpaperPlaylistMembershipCheckbox(
@@ -122,6 +124,8 @@ extension SettingsView {
                     } label: {
                         Image(systemName: "pencil")
                             .font(.system(size: 12, weight: .semibold))
+                            .frame(width: 26, height: 26)
+                            .contentShape(Rectangle())
                             .foregroundColor(.secondary)
                     }
                     .buttonStyle(.plain)

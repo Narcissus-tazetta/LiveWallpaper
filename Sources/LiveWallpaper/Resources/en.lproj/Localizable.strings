@@ -1791,3 +1791,9 @@
 "選択・移動" = "Select and Move";
 "最新の記録" = "Latest";
 "見本を試す" = "Try a preset";
+"動画の終了時" = "When video ends";
+"次の壁紙へ" = "Next wallpaper";
+"再生を停止" = "Stop playback";
+"時間で切替" = "Switch every";
+"設定先" = "Apply to";
+"壁紙をクリックすると「%@」に設定されます。" = "Click a wallpaper to set it for %@.";

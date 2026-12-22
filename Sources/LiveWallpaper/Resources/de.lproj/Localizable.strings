@@ -1791,3 +1791,9 @@
 "選択・移動" = "Auswählen und bewegen";
 "最新の記録" = "Neueste";
 "見本を試す" = "Vorlage testen";
+"動画の終了時" = "Am Videoende";
+"次の壁紙へ" = "Nächstes Hintergrundbild";
+"再生を停止" = "Wiedergabe stoppen";
+"時間で切替" = "Wechsel nach";
+"設定先" = "Ziel";
+"壁紙をクリックすると「%@」に設定されます。" = "Klicke auf ein Hintergrundbild, um es für „%@“ festzulegen.";

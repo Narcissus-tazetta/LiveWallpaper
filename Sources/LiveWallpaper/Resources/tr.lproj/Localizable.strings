@@ -1791,3 +1791,9 @@
 "選択・移動" = "Seç ve taşı";
 "最新の記録" = "En yeni";
 "見本を試す" = "Ön ayarı dene";
+"動画の終了時" = "Video bitince";
+"次の壁紙へ" = "Sonraki duvar kâğıdı";
+"再生を停止" = "Oynatmayı durdur";
+"時間で切替" = "Değişim aralığı";
+"設定先" = "Hedef";
+"壁紙をクリックすると「%@」に設定されます。" = "Duvar kâğıdına tıklayarak “%@” için ayarlayın.";

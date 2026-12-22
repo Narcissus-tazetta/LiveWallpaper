@@ -14,20 +14,32 @@ extension SettingsView {
     /// 複数ディスプレイ接続時は「デスクトップ」タブの右にシェブロンが付き、
     /// 画面ごとの個別壁紙(プレイリスト込み)へ切り替えられる。
     var wallpaperTargetTabBar: some View {
-        HStack(alignment: .center, spacing: 8) {
-            ForEach(availableAssignmentTargets, id: \.self) { target in
-                targetTabButton(target)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                Text(model.localizedString("設定先"))
+                    .font(.headline)
+                Text(String(
+                    format: model.localizedString("壁紙をクリックすると「%@」に設定されます。"),
+                    targetTitle(for: selectedAssignmentTarget)
+                ))
+                .lineLimit(1)
+                .truncationMode(.middle)
+                Spacer(minLength: 8)
+                Text(String(
+                    format: model.localizedString("%@: %@"),
+                    model.localizedString("表示"),
+                    currentDisplayModeSummaryText()
+                ))
+                .fixedSize()
             }
-
-            Spacer(minLength: 8)
-
-            Text(String(
-                format: model.localizedString("%@: %@"),
-                model.localizedString("表示"),
-                currentDisplayModeSummaryText()
-            ))
             .font(.caption)
             .foregroundColor(.secondary)
+
+            HStack(spacing: 8) {
+                ForEach(availableAssignmentTargets, id: \.self) { target in
+                    targetTabButton(target)
+                }
+            }
         }
     }
 

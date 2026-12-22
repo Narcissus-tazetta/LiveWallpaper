@@ -152,7 +152,6 @@ extension SettingsView {
         case batteryPlaybackPolicy
         case hdrDisplay
         case wallpaperTransition
-        case videoLoop
         case menuBarOpaque
         case spaceWallpaper
         case suspendHighSensitivity
