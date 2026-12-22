@@ -1,6 +1,5 @@
 import AppKit
 import AVFoundation
-import CryptoKit
 import Foundation
 
 /// Only `importPackage` touches the model and is main-actor bound; everything else is file
@@ -849,7 +848,7 @@ final class PackageImporter: @unchecked Sendable {
                 throw ImportError.corruptedVideoFile(video.source.fileName)
             }
             if let expected = video.sha256,
-               try !Self.digestsMatch(computeSHA256(for: videoURL.path), expected)
+               try !Self.digestsMatch(videoURL.sha256Hex(), expected)
             {
                 throw ImportError.invalidChecksum(video.source.fileName)
             }
@@ -1066,7 +1065,7 @@ final class PackageImporter: @unchecked Sendable {
         }
 
         if let expectedSHA256 = video.sha256 {
-            let actualSHA256 = try computeSHA256(for: videoFile.path)
+            let actualSHA256 = try videoFile.sha256Hex()
             guard Self.digestsMatch(actualSHA256, expectedSHA256) else {
                 throw ImportError.invalidChecksum(sourceFileName)
             }
@@ -1098,24 +1097,6 @@ final class PackageImporter: @unchecked Sendable {
         try fileManager.copyItem(atPath: videoFile.path, toPath: destPath)
 
         return destPath
-    }
-
-    private func computeSHA256(for filePath: String) throws -> String {
-        let fileURL = URL(fileURLWithPath: filePath)
-        let chunkSize = 1024 * 1024
-        var hasher = SHA256()
-
-        let fileHandle = try FileHandle(forReadingFrom: fileURL)
-        defer { try? fileHandle.close() }
-
-        while true {
-            let data = fileHandle.readData(ofLength: chunkSize)
-            if data.isEmpty { break }
-            hasher.update(data: data)
-        }
-
-        let digest = hasher.finalize()
-        return digest.map { String(format: "%02x", $0) }.joined()
     }
 
     private func appSupportVideosDir() throws -> URL {
@@ -1179,7 +1160,7 @@ final class PackageImporter: @unchecked Sendable {
                 if let cached = libraryDigests[path] {
                     actualSHA256 = cached
                 } else {
-                    actualSHA256 = try computeSHA256(for: path)
+                    actualSHA256 = try URL(fileURLWithPath: path).sha256Hex()
                     libraryDigests[path] = actualSHA256
                 }
                 if Self.digestsMatch(actualSHA256, expectedSHA256) {

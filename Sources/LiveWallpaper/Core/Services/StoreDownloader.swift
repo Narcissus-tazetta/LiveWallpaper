@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 
 /// Fetches a Store package to a temporary file, reporting progress and stopping once the
@@ -41,7 +40,7 @@ enum StoreDownloader {
             guard size <= maxBytes else {
                 throw StoreClientError.fileTooLarge(sizeBytes: size, maxBytes: Int(maxBytes))
             }
-            let actual = try await BlockingWork.run { try sha256Hex(ofFileAt: owned) }
+            let actual = try await BlockingWork.run { try owned.sha256Hex() }
             guard actual.caseInsensitiveCompare(expectedSHA256) == .orderedSame else {
                 throw StoreClientError.checksumMismatch
             }
@@ -50,16 +49,6 @@ enum StoreDownloader {
             BlockingWork.removeInBackground(owned)
             throw error
         }
-    }
-
-    static func sha256Hex(ofFileAt url: URL) throws -> String {
-        let handle = try FileHandle(forReadingFrom: url)
-        defer { try? handle.close() }
-        var hasher = SHA256()
-        while let chunk = try handle.read(upToCount: 1 << 20), !chunk.isEmpty {
-            hasher.update(data: chunk)
-        }
-        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
     private final class ProgressObserver: NSObject, URLSessionTaskDelegate, @unchecked Sendable {

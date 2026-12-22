@@ -130,9 +130,7 @@ final class StoreClient {
         guard sizeBytes <= Self.maxUploadBytes else {
             throw StoreClientError.fileTooLarge(sizeBytes: sizeBytes, maxBytes: Self.maxUploadBytes)
         }
-        let sha256 = try await BlockingWork.run {
-            try StoreDownloader.sha256Hex(ofFileAt: packageURL)
-        }
+        let sha256 = try await BlockingWork.run { try packageURL.sha256Hex() }
 
         let uploadSlot = try await requestUploadURL(
             contentType: "application/octet-stream",
