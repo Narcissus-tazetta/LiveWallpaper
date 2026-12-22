@@ -65,7 +65,16 @@ final class StoreMySubmissionsController: ObservableObject {
             isRefreshing = isRefreshingStatuses || !withdrawingIDs.isEmpty
         }
         do {
-            try await performWithdraw(id: id, token: token)
+            do {
+                try await performWithdraw(id: id, token: token)
+            } catch StoreClientError.serverError(404, _) {
+                // Also what a retry gets when an earlier withdrawal succeeded but its
+                // response was lost. A mismatched token answers 404 too, so only a missing
+                // entry counts as withdrawn.
+                guard try await !entryExists(id: id) else {
+                    throw StoreClientError.serverError(status: 404, message: nil)
+                }
+            }
             remove(id: id)
         } catch {
             errorMessage = Self.localized("取り下げに失敗しました。もう一度お試しください")
@@ -114,12 +123,26 @@ final class StoreMySubmissionsController: ObservableObject {
     private func fetchStatus(id: String) async throws -> String {
         let url = StoreClient.baseURL.appendingPathComponent("entries/\(id)/status")
         let (data, response) = try await session.data(from: url)
-        guard let http = response as? HTTPURLResponse,
-              (200 ..< 300).contains(http.statusCode)
-        else {
+        try Self.checkOK(response)
+        return try JSONDecoder().decode(StoreEntryStatusResponse.self, from: data).status
+    }
+
+    private func entryExists(id: String) async throws -> Bool {
+        do {
+            _ = try await fetchStatus(id: id)
+            return true
+        } catch StoreClientError.serverError(404, _) {
+            return false
+        }
+    }
+
+    private static func checkOK(_ response: URLResponse) throws {
+        guard let http = response as? HTTPURLResponse else {
             throw StoreClientError.invalidResponse
         }
-        return try JSONDecoder().decode(StoreEntryStatusResponse.self, from: data).status
+        guard (200 ..< 300).contains(http.statusCode) else {
+            throw StoreClientError.serverError(status: http.statusCode, message: nil)
+        }
     }
 
     private func performWithdraw(id: String, token: String) async throws {
@@ -132,11 +155,7 @@ final class StoreMySubmissionsController: ObservableObject {
         request.setValue("application/json", forHTTPHeaderField: "content-type")
         request.httpBody = try JSONEncoder().encode(WithdrawRequestBody(token: token))
         let (_, response) = try await session.data(for: request)
-        guard let http = response as? HTTPURLResponse,
-              (200 ..< 300).contains(http.statusCode)
-        else {
-            throw StoreClientError.invalidResponse
-        }
+        try Self.checkOK(response)
     }
 
     private func persist() {

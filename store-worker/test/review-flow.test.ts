@@ -247,6 +247,24 @@ describe("store submission review flow", () => {
 			expect(await additional.json()).toEqual({ ok: true, reportCount: count });
 		}
 		expect(await entryStatus(id)).toBe("pending");
+
+		const decide = (action: string) =>
+			callWorker(
+				new Request(`https://store.example.com/admin/entries/${id}/${action}`, {
+					method: "POST",
+					headers: { "x-admin-key": ADMIN_KEY, "cf-connecting-ip": id },
+				}),
+			);
+		expect((await decide("reject")).status).toBe(409);
+		const republished = await decide("approve");
+		expect(republished.status).toBe(200);
+		expect(await republished.json()).toEqual({ ok: true, status: "published" });
+		expect(await entryStatus(id)).toBe("published");
+		// A reporter whose report was already reviewed does not count again; a new one does.
+		expect(await (await report()).json()).toEqual({ ok: true, reportCount: 0 });
+		mock.queueAnother();
+		expect(await (await report(crypto.randomUUID())).json()).toEqual({ ok: true, reportCount: 1 });
+		expect(await entryStatus(id)).toBe("published");
 	});
 
 	it("keeps the current review link valid when creating a replacement fails", async () => {

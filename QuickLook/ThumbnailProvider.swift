@@ -7,7 +7,6 @@ import QuickLookThumbnailing
 final class ThumbnailProvider: QLThumbnailProvider {
     enum ThumbnailError: Error {
         case noThumbnail
-        case undecodableImage
     }
 
     private static let logger = Logger(
@@ -21,13 +20,10 @@ final class ThumbnailProvider: QLThumbnailProvider {
     ) {
         let image: CGImage
         do {
-            guard let data = try PackageThumbnailLocator.thumbnailData(in: request.fileURL) else {
+            guard let decoded = try PackageThumbnailLocator.thumbnail(
+                in: request.fileURL, decode: Self.decodeImage
+            ) else {
                 throw ThumbnailError.noThumbnail
-            }
-            guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-                  let decoded = CGImageSourceCreateImageAtIndex(source, 0, nil)
-            else {
-                throw ThumbnailError.undecodableImage
             }
             image = decoded
         } catch {
@@ -55,5 +51,10 @@ final class ThumbnailProvider: QLThumbnailProvider {
             return true
         }
         handler(reply, nil)
+    }
+
+    private static func decodeImage(_ data: Data) -> CGImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        return CGImageSourceCreateImageAtIndex(source, 0, nil)
     }
 }

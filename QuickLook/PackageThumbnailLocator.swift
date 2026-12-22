@@ -10,8 +10,9 @@ enum PackageThumbnailLocator {
         category: "thumbnail"
     )
 
-    /// Returns nil when the package has no usable thumbnail; malformed archives throw.
-    static func thumbnailData(in url: URL) throws -> Data? {
+    /// Returns the first candidate `decode` accepts, or nil when the package has no usable
+    /// thumbnail; malformed archives throw.
+    static func thumbnail<Image>(in url: URL, decode: (Data) -> Image?) throws -> Image? {
         let archive = try ZipArchiveReader(url: url)
         // Skip AppleDouble files ("._x.png"): ditto writes them next to the real file when it
         // archives without --sequesterRsrc, and they would sort ahead of the real preview.
@@ -40,7 +41,19 @@ enum PackageThumbnailLocator {
         var seen = Set<String>()
         for path in candidates where seen.insert(path).inserted {
             guard let entry = byName[path] else { continue }
-            return try archive.data(for: entry, maxSize: maxThumbnailSize)
+            let data: Data
+            do {
+                data = try archive.data(for: entry, maxSize: maxThumbnailSize)
+            } catch {
+                logger.error(
+                    "skipping unreadable thumbnail: \(String(describing: error), privacy: .public)"
+                )
+                continue
+            }
+            if let image = decode(data) {
+                return image
+            }
+            logger.error("skipping undecodable thumbnail (\(data.count, privacy: .public) bytes)")
         }
         return nil
     }

@@ -13,7 +13,8 @@
 # list / delete / requests / approve / reject / resend-review は Worker の /admin/* を
 # curl で叩くだけ(ADMIN_KEY必須)。審査依頼メールが迷惑メール判定等で届かない場合、
 # requests で申請中の投稿を確認し、approve/reject で直接決定できる(メール非依存の
-# フォールバック)。reject すると R2 上のオブジェクト(パッケージ/サムネイル)も
+# フォールバック)。通報で非公開(pending)になった投稿は list で確認し、問題がなければ
+# approve で再公開できる(通報数は0に戻る)。reject すると R2 上のオブジェクト(パッケージ/サムネイル)も
 # 削除される(delete と同じ後始末)。
 # purge-all は wrangler で直接 D1/R2 を操作するため ADMIN_KEY は不要だが、
 # wrangler のCloudflareログインが必要(`wrangler login`済みであること)。
@@ -35,9 +36,19 @@ require_admin_env() {
 	fi
 }
 
+# HTTPエラーを終了コードに反映する。--fail と違い、原因が書かれた応答本文も表示する。
+admin_curl() {
+	local path="$1"
+	shift
+	local status=0
+	curl -sS --fail-with-body "$@" "${STORE_WORKER_URL%/}${path}" -H "x-admin-key: ${ADMIN_KEY}" || status=$?
+	echo
+	return "$status"
+}
+
 cmd_list() {
 	require_admin_env
-	curl -sS "${STORE_WORKER_URL%/}/admin/reports" -H "x-admin-key: ${ADMIN_KEY}" | \
+	admin_curl "/admin/reports" | \
 		(command -v jq >/dev/null 2>&1 && jq . || cat)
 }
 
@@ -45,13 +56,12 @@ cmd_delete() {
 	local id="${1:-}"
 	[[ -n "$id" ]] || usage
 	require_admin_env
-	curl -sS -X DELETE "${STORE_WORKER_URL%/}/admin/entries/${id}" -H "x-admin-key: ${ADMIN_KEY}"
-	echo
+	admin_curl "/admin/entries/${id}" -X DELETE
 }
 
 cmd_requests() {
 	require_admin_env
-	curl -sS "${STORE_WORKER_URL%/}/admin/requests" -H "x-admin-key: ${ADMIN_KEY}" | \
+	admin_curl "/admin/requests" | \
 		(command -v jq >/dev/null 2>&1 && jq . || cat)
 }
 
@@ -59,24 +69,21 @@ cmd_approve() {
 	local id="${1:-}"
 	[[ -n "$id" ]] || usage
 	require_admin_env
-	curl -sS -X POST "${STORE_WORKER_URL%/}/admin/entries/${id}/approve" -H "x-admin-key: ${ADMIN_KEY}"
-	echo
+	admin_curl "/admin/entries/${id}/approve" -X POST
 }
 
 cmd_reject() {
 	local id="${1:-}"
 	[[ -n "$id" ]] || usage
 	require_admin_env
-	curl -sS -X POST "${STORE_WORKER_URL%/}/admin/entries/${id}/reject" -H "x-admin-key: ${ADMIN_KEY}"
-	echo
+	admin_curl "/admin/entries/${id}/reject" -X POST
 }
 
 cmd_resend_review() {
 	local id="${1:-}"
 	[[ -n "$id" ]] || usage
 	require_admin_env
-	curl -sS -X POST "${STORE_WORKER_URL%/}/admin/entries/${id}/resend-review" -H "x-admin-key: ${ADMIN_KEY}"
-	echo
+	admin_curl "/admin/entries/${id}/resend-review" -X POST
 }
 
 cmd_purge_all() {

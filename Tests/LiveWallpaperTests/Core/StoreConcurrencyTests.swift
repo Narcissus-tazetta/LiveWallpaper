@@ -304,6 +304,25 @@ final class StoreConcurrencyTests: XCTestCase {
         XCTAssertFalse(controller.isRefreshing)
     }
 
+    func testWithdrawing404RemovesSubmissionOnlyWhenTheEntryIsGone() async {
+        for (entryStillExists, remaining) in [(false, 0), (true, 1)] {
+            let controller = StoreMySubmissionsController(defaults: defaults, session: session)
+            record("a", in: controller)
+            ControlledStoreProtocol.onRequest = { request in
+                do {
+                    if request.request.httpMethod != "DELETE", entryStillExists {
+                        try request.respond(self.status("a", value: "published"))
+                    } else {
+                        try request.respond(["error": "entry not found"], statusCode: 404)
+                    }
+                } catch { XCTFail("Could not encode response: \(error)") }
+            }
+            await controller.withdraw(id: "a")
+            XCTAssertEqual(controller.submissions.count, remaining)
+            XCTAssertEqual(controller.errorMessage != nil, entryStillExists)
+        }
+    }
+
     func testPartialRefreshFailureIsVisibleAndKeepsSuccessfulStatuses() async {
         let controller = StoreMySubmissionsController(defaults: defaults, session: session)
         record("b", in: controller)

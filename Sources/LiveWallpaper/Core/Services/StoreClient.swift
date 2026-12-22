@@ -126,12 +126,13 @@ final class StoreClient {
             maximumStorePackageBytes: Self.maxUploadBytes
         )
 
-        let packageData = try Data(contentsOf: packageURL)
-        let sizeBytes = packageData.count
+        let sizeBytes = try packageURL.regularFileSize()
         guard sizeBytes <= Self.maxUploadBytes else {
             throw StoreClientError.fileTooLarge(sizeBytes: sizeBytes, maxBytes: Self.maxUploadBytes)
         }
-        let sha256 = SHA256.hash(data: packageData).map { String(format: "%02x", $0) }.joined()
+        let sha256 = try await BlockingWork.run {
+            try StoreDownloader.sha256Hex(ofFileAt: packageURL)
+        }
 
         let uploadSlot = try await requestUploadURL(
             contentType: "application/octet-stream",
@@ -141,8 +142,9 @@ final class StoreClient {
         // 動画本体アップロードとサムネイル生成/アップロードは互いに独立しているため
         // 並行実行し、投稿全体の体感速度を落とさない。サムネイル側はベストエフォート
         // (失敗しても投稿自体は失敗させない)。
-        async let packageUpload: Void = uploadData(
-            packageData,
+        async let packageUpload: Void = uploadFile(
+            packageURL,
+            sizeBytes: sizeBytes,
             to: uploadSlot.uploadURL,
             contentType: "application/octet-stream"
         )
@@ -272,23 +274,46 @@ final class StoreClient {
         do {
             return try JSONDecoder().decode(UploadURLResponse.self, from: data)
         } catch {
-            AppLog.store.error(
-                "upload-url decode failed: \(error, privacy: .public) body=\(String(decoding: data, as: UTF8.self), privacy: .public)"
-            )
+            // The body carries a presigned URL that accepts uploads until it expires.
+            AppLog.store.error("upload-url decode failed: \(error, privacy: .public)")
             throw error
         }
     }
 
     private func uploadData(_ data: Data, to urlString: String, contentType: String) async throws {
+        let request = try Self.uploadRequest(
+            to: urlString, contentType: contentType, sizeBytes: data.count
+        )
+        let (responseData, response) = try await session.upload(for: request, from: data)
+        try Self.checkOK(response, data: responseData)
+    }
+
+    private func uploadFile(
+        _ fileURL: URL,
+        sizeBytes: Int,
+        to urlString: String,
+        contentType: String
+    ) async throws {
+        let request = try Self.uploadRequest(
+            to: urlString, contentType: contentType, sizeBytes: sizeBytes
+        )
+        let (responseData, response) = try await session.upload(for: request, fromFile: fileURL)
+        try Self.checkOK(response, data: responseData)
+    }
+
+    private static func uploadRequest(
+        to urlString: String,
+        contentType: String,
+        sizeBytes: Int
+    ) throws -> URLRequest {
         guard let url = URL(string: urlString) else {
             throw StoreClientError.invalidResponse
         }
         var request = URLRequest(url: url)
         request.httpMethod = "PUT"
         request.setValue(contentType, forHTTPHeaderField: "content-type")
-        request.setValue("\(data.count)", forHTTPHeaderField: "content-length")
-        let (responseData, response) = try await session.upload(for: request, from: data)
-        try Self.checkOK(response, data: responseData)
+        request.setValue("\(sizeBytes)", forHTTPHeaderField: "content-length")
+        return request
     }
 
     private struct SubmitRequestBody: Encodable {
@@ -358,9 +383,8 @@ final class StoreClient {
         do {
             return try JSONDecoder().decode(SubmitResponse.self, from: data)
         } catch {
-            AppLog.store.error(
-                "submit decode failed: \(error, privacy: .public) body=\(String(decoding: data, as: UTF8.self), privacy: .private)"
-            )
+            // The body carries the withdraw token.
+            AppLog.store.error("submit decode failed: \(error, privacy: .public)")
             throw error
         }
     }

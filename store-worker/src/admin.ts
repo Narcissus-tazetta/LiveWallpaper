@@ -144,6 +144,17 @@ export async function handleAdminRequests(request: Request, env: Env): Promise<R
 	return jsonResponse({ entries: result });
 }
 
+/// 通報で非公開になった投稿を再公開する。store_reportsの行は残すので、審査済みの通報者が
+/// 同じ投稿を再び通報しても数に入らず、再度の非公開化には別の通報者が必要になる。
+async function republishReportedEntry(env: Env, id: string): Promise<boolean> {
+	const result = await env.STORE_DB.prepare(
+		"UPDATE store_entries SET status = 'published', report_count = 0 WHERE id = ? AND status = 'pending'",
+	)
+		.bind(id)
+		.run();
+	return result.meta.changes === 1;
+}
+
 export async function handleAdminDecision(
 	request: Request,
 	env: Env,
@@ -167,6 +178,9 @@ export async function handleAdminDecision(
 
 	const { changed, status } = await applyReviewDecision(env, id, action);
 	if (!changed) {
+		if (action === "approve" && status === "pending" && (await republishReportedEntry(env, id))) {
+			return jsonResponse({ ok: true, status: "published" });
+		}
 		if (status === null) {
 			return errorResponse("entry not found", 404);
 		}

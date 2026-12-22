@@ -146,8 +146,12 @@ final class LiveWallpaperSaverView: ScreenSaverView {
                 return
             }
             await MainActor.run {
-                self?.videoAspectRatio = Double(abs(oriented.width) / abs(oriented.height))
-                self?.layoutPlayerLayer()
+                // Playback may have moved on to another video while the track was loading.
+                guard let self, self.player === player else {
+                    return
+                }
+                videoAspectRatio = Double(abs(oriented.width) / abs(oriented.height))
+                layoutPlayerLayer()
             }
         }
     }

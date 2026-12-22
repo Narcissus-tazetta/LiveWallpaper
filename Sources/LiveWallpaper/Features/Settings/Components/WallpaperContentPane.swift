@@ -769,8 +769,10 @@ extension SettingsView {
     private func playbackEndControl(registeredCount: Int) -> some View {
         HStack(spacing: 12) {
             Picker(model.localizedString("動画の終了時"), selection: playbackEndSelection) {
-                Text(model.localizedString("繰り返す")).tag(WallpaperModel.PlaybackEndBehavior.loopCurrent)
-                Text(model.localizedString("次の壁紙へ")).tag(WallpaperModel.PlaybackEndBehavior.advancePlaylist)
+                Text(model.localizedString("繰り返す"))
+                    .tag(WallpaperModel.PlaybackEndBehavior.loopCurrent)
+                Text(model.localizedString("次の壁紙へ"))
+                    .tag(WallpaperModel.PlaybackEndBehavior.advancePlaylist)
                 Text(model.localizedString("再生を停止"))
                     .tag(WallpaperModel.PlaybackEndBehavior.playOnce)
                     .disabled(model.currentSceneRequiresRealTimePlayback)
