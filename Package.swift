@@ -70,29 +70,19 @@ let package = Package(
         .package(url: "https://github.com/warrenm/DracoSwift.git", exact: "1.5.7")
     ],
     targets: [
+        // Scene scripts on JavaScriptCore, shared by the app and the helper that runs them.
         .target(
-            name: "QuickJS",
-            path: "Sources/QuickJS",
-            exclude: ["vendor/LICENSE", "NOTICE.md"],
-            sources: [
-                "Bridge.c",
-                "vendor/quickjs.c",
-                "vendor/dtoa.c",
-                "vendor/libregexp.c",
-                "vendor/libunicode.c"
-            ],
-            publicHeadersPath: "include",
-            cSettings: [
-                .headerSearchPath("vendor"),
-                .define("_GNU_SOURCE"),
-                // The vendored QuickJS sources stay unmodified; their ~300 implicit
-                // 64-to-32-bit narrowing warnings would bury ours.
-                .unsafeFlags(["-Wno-shorten-64-to-32"]),
-                // SwiftPM's release default for C is -Os; the interpreter loop runs
-                // scene scripts about 7% faster at -O2, with identical results. Debug
-                // builds get it too: at -O0 large scenes' scripts run out of their
-                // time budget, which the shipped app never does.
-                .unsafeFlags(["-O2"])
+            name: "SceneScriptEngine",
+            path: "Sources/SceneScriptEngine"
+        ),
+        // The sandboxed XPC service that runs scene scripts with JIT, outside the app.
+        .executableTarget(
+            name: "LiveWallpaperScriptHelper",
+            dependencies: ["SceneScriptEngine"],
+            path: "Sources/LiveWallpaperScriptHelper",
+            exclude: ["ScriptHelper.entitlements"],
+            linkerSettings: [
+                .unsafeFlags(linkerFlags)
             ]
         ),
         .target(
@@ -106,7 +96,7 @@ let package = Package(
         .executableTarget(
             name: "LiveWallpaper",
             dependencies: [
-                "QuickJS",
+                "SceneScriptEngine",
                 "MeshOptimizer",
                 "DracoBridge",
                 .product(name: "Sparkle", package: "Sparkle")

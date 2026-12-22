@@ -88,18 +88,31 @@ PY
 
 sign_app_bundle() {
   local appex="$APP_DIR/Contents/PlugIns/LiveWallpaperQuickLook.appex"
+  local helper="$APP_DIR/Contents/XPCServices/LiveWallpaperScriptHelper.xpc"
   # --deep signs nested code without entitlements, which strips the Quick Look extension's
-  # sandbox entitlement (Quick Look refuses unsandboxed extensions). So sign everything deep
-  # first, re-sign the extension with its entitlements, then re-seal only the outer app.
+  # sandbox entitlement (Quick Look refuses unsandboxed extensions) and the script helper's
+  # sandbox and JIT ones. So sign everything deep first, re-sign those two with their
+  # entitlements, then re-seal only the outer app.
   codesign --force --deep --sign "$CODESIGN_IDENTITY" "$APP_DIR"
   codesign --force --sign "$CODESIGN_IDENTITY" \
     --entitlements "$ROOT_DIR/QuickLook/QuickLookThumbnail.entitlements" "$appex"
+  codesign --force --sign "$CODESIGN_IDENTITY" \
+    --entitlements "$ROOT_DIR/Sources/LiveWallpaperScriptHelper/ScriptHelper.entitlements" "$helper"
   codesign --force --sign "$CODESIGN_IDENTITY" "$APP_DIR"
   codesign --verify --deep --strict --verbose=2 "$APP_DIR"
   if ! codesign -d --entitlements - "$appex" 2>/dev/null | grep -q "com.apple.security.app-sandbox"; then
     echo "Quick Look extension lost its sandbox entitlement: $appex" >&2
     exit 1
   fi
+  # Without the first, other people's scripts run unconfined; without the second, they run
+  # several times slower.
+  local entitlement
+  for entitlement in com.apple.security.app-sandbox com.apple.security.cs.allow-jit; do
+    if ! codesign -d --entitlements - "$helper" 2>/dev/null | grep "$entitlement" >/dev/null; then
+      echo "Script helper lost its $entitlement entitlement: $helper" >&2
+      exit 1
+    fi
+  done
 }
 
 create_polished_dmg() {
@@ -135,18 +148,22 @@ fi
 # system, which writes every arch to the same directory. The output directory
 # also differs per build system, so ask SwiftPM for it.
 swift build -c release "${ARCH_FLAGS[@]}"
-EXEC_PATH="$(swift build -c release "${ARCH_FLAGS[@]}" --show-bin-path)/${APP_NAME}"
+BIN_DIR="$(swift build -c release "${ARCH_FLAGS[@]}" --show-bin-path)"
+EXEC_PATH="$BIN_DIR/${APP_NAME}"
+HELPER_PATH="$BIN_DIR/LiveWallpaperScriptHelper"
 
-if [[ ! -f "$EXEC_PATH" ]]; then
-  echo "Release binary not found: $EXEC_PATH" >&2
-  exit 1
-fi
+for BINARY in "$EXEC_PATH" "$HELPER_PATH"; do
+  if [[ ! -f "$BINARY" ]]; then
+    echo "Release binary not found: $BINARY" >&2
+    exit 1
+  fi
 
-ACTUAL_ARCHS="$(lipo -archs "$EXEC_PATH")"
-if [[ "$ACTUAL_ARCHS" != "$EXPECTED_ARCHS" ]]; then
-  echo "Release binary has archs '${ACTUAL_ARCHS}', expected '${EXPECTED_ARCHS}': $EXEC_PATH" >&2
-  exit 1
-fi
+  ACTUAL_ARCHS="$(lipo -archs "$BINARY")"
+  if [[ "$ACTUAL_ARCHS" != "$EXPECTED_ARCHS" ]]; then
+    echo "Release binary has archs '${ACTUAL_ARCHS}', expected '${EXPECTED_ARCHS}': $BINARY" >&2
+    exit 1
+  fi
+done
 
 if [[ ! -f "$ICON_PATH" ]]; then
   echo "Icon file not found: $ICON_PATH" >&2
@@ -190,7 +207,7 @@ if [[ "$STAMPED_SDK" != "$SDK_VERSION" ]]; then
   exit 1
 fi
 cp -f "$ICON_PATH" "$APP_DIR/Contents/Resources/AppIcon.icns"
-cp -f "$ROOT_DIR/Sources/LiveWallpaper/Resources/QuickJS-LICENSE.txt" "$APP_DIR/Contents/Resources/QuickJS-LICENSE.txt"
+cp -f "$ROOT_DIR/Sources/LiveWallpaper/Resources/Sucrase-LICENSE.txt" "$APP_DIR/Contents/Resources/Sucrase-LICENSE.txt"
 cp -f "$ROOT_DIR/Sources/LiveWallpaper/Resources/MeshOptimizer-LICENSE.txt" "$APP_DIR/Contents/Resources/MeshOptimizer-LICENSE.txt"
 cp -f "$ROOT_DIR/Sources/LiveWallpaper/Resources/Draco-LICENSE.txt" "$APP_DIR/Contents/Resources/Draco-LICENSE.txt"
 if [[ -d "$ROOT_DIR/Sources/LiveWallpaper/Resources" ]]; then
@@ -205,6 +222,9 @@ cp -R "$SPARKLE_FRAMEWORK_PATH" "$APP_DIR/Contents/MacOS/Sparkle.framework"
 mkdir -p "$APP_DIR/Contents/PlugIns"
 CODESIGN_IDENTITY="$CODESIGN_IDENTITY" \
   "$ROOT_DIR/scripts/build_quicklook.sh" "$VERSION" "$APP_DIR/Contents/PlugIns" >/dev/null
+mkdir -p "$APP_DIR/Contents/XPCServices"
+CODESIGN_IDENTITY="$CODESIGN_IDENTITY" \
+  "$ROOT_DIR/scripts/build_script_helper.sh" "$VERSION" "$HELPER_PATH" "$APP_DIR/Contents/XPCServices"
 
 cat > "$APP_DIR/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

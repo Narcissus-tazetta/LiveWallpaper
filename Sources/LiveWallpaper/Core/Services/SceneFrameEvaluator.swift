@@ -68,7 +68,7 @@ final class SceneFrameEvaluator {
     private let budget: Budget
     /// Seconds before a script that ran out of time runs again.
     private let temporaryStopSeconds: TimeInterval
-    private let runtime = SceneScriptRuntime()
+    private let runtime: SceneScriptRuntime
     private var stopped: [UUID: SceneScriptIssue] = [:]
     private var resumeTimes: [UUID: TimeInterval] = [:]
     private var previousScripts: [SceneScript] = []
@@ -106,8 +106,10 @@ final class SceneFrameEvaluator {
     init(
         budget: Budget = .live,
         temporaryStopSeconds: TimeInterval = 2,
-        storage: SceneScriptStorage.Session = .scratch()
+        storage: SceneScriptStorage.Session = .scratch(),
+        scriptHost: SceneScriptHost = SceneScriptHosts.make()
     ) {
+        runtime = SceneScriptRuntime(host: scriptHost)
         self.budget = budget
         self.temporaryStopSeconds = temporaryStopSeconds
         self.storage = storage

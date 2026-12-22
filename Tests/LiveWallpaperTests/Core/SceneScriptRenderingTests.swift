@@ -283,7 +283,7 @@ final class SceneScriptRenderingTests: XCTestCase {
             .appendingPathComponent("ScriptWorker-\(UUID())")
         defer { XCTAssertNoThrow(try FileManager.default.removeItem(at: directory)) }
         var (document, _) = try fixture(directory)
-        document.scripts[0].source = "function update(c){function recurse(){return recurse()}return recurse()}"
+        document.scripts[0].source = "function update(c){function recurse(){return 1+recurse()}return recurse()}"
         let worker = SceneScriptWorker()
         let result = await withCheckedContinuation { continuation in
             worker

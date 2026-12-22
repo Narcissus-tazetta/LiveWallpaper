@@ -1,8 +1,8 @@
 import CoreFoundation
 import Foundation
 
-/// The update(context) argument as a tagged value tree that Bridge.c turns straight
-/// into JavaScript values, instead of JSON text the script engine has to parse.
+/// The update(context) argument as a tagged value tree that the script engine turns
+/// straight into JavaScript values, instead of JSON text it has to parse.
 /// Tags: 0 null, 1 false, 2 true, 3 float64, 4 string, 5 array, 6 object; strings,
 /// arrays and objects carry a u32 count, object keys a u32 length.
 struct SceneScriptInput {
@@ -114,23 +114,30 @@ struct SceneScriptInput {
     }
 }
 
-/// Reads the tagged tree Bridge.c writes for an update(context) result into the
+/// Reads the tagged tree the script engine writes for an update(context) result into the
 /// values JSONSerialization makes from the same result's JSON text: NSNull, CFBoolean,
 /// Int64 or Double NSNumbers, String, [Any] and [String: Any].
 /// Tags: 0 null, 1 false, 2 true, 3 int64, 4 float64, 5 string, 6 array, 7 object;
 /// strings, arrays and objects carry a u32 count, object keys a u32 length.
 enum SceneScriptOutputReader {
     static let magic: UInt8 = 0xFF
+    /// The bytes come from the script's own context (in the helper when there is one), so
+    /// nothing about them is trusted; JSON.stringify stops deeper trees anyway.
+    static let maximumDepth = 512
 
     /// nil when the bytes are not a well-formed tree (truncated, unknown tag).
     static func read(_ bytes: UnsafeRawBufferPointer) -> Any? {
         guard bytes.count > 1, bytes[0] == magic else { return nil }
         var offset = 1
-        return value(bytes, &offset)
+        return value(bytes, &offset, depth: 0)
     }
 
-    private static func value(_ bytes: UnsafeRawBufferPointer, _ offset: inout Int) -> Any? {
-        guard offset < bytes.count else { return nil }
+    private static func value(
+        _ bytes: UnsafeRawBufferPointer,
+        _ offset: inout Int,
+        depth: Int
+    ) -> Any? {
+        guard offset < bytes.count, depth <= maximumDepth else { return nil }
         let tag = bytes[offset]
         offset += 1
         switch tag {
@@ -153,7 +160,7 @@ enum SceneScriptOutputReader {
             var array: [Any] = []
             array.reserveCapacity(count)
             for _ in 0 ..< count {
-                guard let element = value(bytes, &offset) else { return nil }
+                guard let element = value(bytes, &offset, depth: depth + 1) else { return nil }
                 array.append(element)
             }
             return array
@@ -164,7 +171,7 @@ enum SceneScriptOutputReader {
             var object: [String: Any] = Dictionary(minimumCapacity: count)
             for _ in 0 ..< count {
                 guard let key = text(bytes, &offset),
-                      let element = value(bytes, &offset) else { return nil }
+                      let element = value(bytes, &offset, depth: depth + 1) else { return nil }
                 object[key] = element
             }
             return object
