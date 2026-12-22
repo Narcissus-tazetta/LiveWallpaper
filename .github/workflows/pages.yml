@@ -11,13 +11,10 @@ concurrency:
     cancel-in-progress: false
 
 jobs:
-    build:
+    deploy:
         runs-on: ubuntu-latest
         permissions:
             contents: read
-            pages: read
-        outputs:
-            artifact_name: ${{ steps.artifact.outputs.name }}
         steps:
             - uses: actions/checkout@v4.4.0
 
@@ -29,29 +26,8 @@ jobs:
                   bun install --frozen-lockfile
                   bun run build
 
-            - uses: actions/configure-pages@v5.0.0
-
-            # Full reruns retain artifacts from earlier attempts of the same run.
-            - id: artifact
-              run: echo "name=github-pages-${{ github.run_attempt }}" >> "$GITHUB_OUTPUT"
-
-            - uses: actions/upload-pages-artifact@v3.0.1
-              with:
-                  name: ${{ steps.artifact.outputs.name }}
-                  path: site/build
-
-    # The artifact may not be visible to deploy-pages immediately after upload.
-    deploy:
-        needs: build
-        runs-on: ubuntu-latest
-        permissions:
-            pages: write
-            id-token: write
-        environment:
-            name: github-pages
-            url: ${{ steps.deployment.outputs.page_url }}
-        steps:
-            - id: deployment
-              uses: actions/deploy-pages@v4.0.5
-              with:
-                  artifact_name: ${{ needs.build.outputs.artifact_name }}
+            - name: Deploy
+              run: npx --yes wrangler@4.64.0 pages deploy site/build --project-name livewallpaper --branch main
+              env:
+                  CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+                  CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
