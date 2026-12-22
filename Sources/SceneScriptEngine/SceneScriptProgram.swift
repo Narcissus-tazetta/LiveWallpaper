@@ -144,7 +144,7 @@ public final class SceneScriptProgram {
     }
 
     /// Runs update(context) on `input` (the tagged tree SceneScriptInput writes), stopping
-    /// it after `budget` seconds or once the process has grown by `memoryLimit` bytes.
+    /// it after `budget` seconds or once its heap is found to hold more than `memoryLimit` bytes.
     public func evaluate(
         input: UnsafeRawBufferPointer, budget: Double, memoryLimit: Int, storage: StorageHandler?
     ) -> Evaluation {
@@ -617,10 +617,16 @@ public final class SceneScriptProgram {
             timedOut = true
             return true
         }
+        // The process's growth is cheap to read but includes other programs that run at the same
+        // time, so it only says when to measure this program's own heap, which takes longer.
         let footprint = Self.physicalFootprint()
         if footprint > footprintBase, footprint - footprintBase > memoryAllowance {
-            memoryExceeded = true
-            return true
+            if let current, SPI.shared!.memoryUsage(current.context) <= memoryAllowance {
+                footprintBase = footprint
+            } else {
+                memoryExceeded = true
+                return true
+            }
         }
         // A callback that lets the script go on has to set the limit again (measured: the
         // watchdog otherwise never asks again).
