@@ -8,6 +8,15 @@ import simd
 extension SceneRenderer {
     // MARK: - Resources
 
+    /// Made only when asked for: a scene whose layers all go straight into `target` needs
+    /// neither of the two screen-sized textures.
+    func intermediate(_ index: Int, like target: MTLTexture) throws -> MTLTexture {
+        try ensureAccumulation(
+            width: target.width, height: target.height, format: target.pixelFormat
+        )
+        return accumulation[index]
+    }
+
     func ensureAccumulation(width: Int, height: Int, format: MTLPixelFormat) throws {
         if let first = accumulation.first, first.width == width, first.height == height,
            first.pixelFormat == format
@@ -51,6 +60,144 @@ extension SceneRenderer {
         textureCacheLock.unlock()
         return texture
     }
+
+    struct ImageRequest: Hashable {
+        let url: URL
+        /// nil for a mask, which decodes to one channel.
+        let alpha: ImageAlpha?
+
+        var variant: String {
+            alpha.map { "rgba-\($0)" } ?? "mask"
+        }
+    }
+
+    static func imageAlphas(of graph: SceneRenderGraph) -> [String: ImageAlpha] {
+        let straight = graph.straightAlphaImages == true
+        // A particle sprite's alpha is its soft edge. Dropping it (as other straight images
+        // do) fills the whole quad with opaque black around the glow.
+        let spriteFiles = Set(
+            graph.passes.compactMap { $0.draw?.dynamic }.flatMap(\.materials.values)
+                .flatMap { $0 }
+                .compactMap { graph.images[$0.source] }
+        )
+        return Set(graph.images.values).reduce(into: [:]) { alphas, file in
+            alphas[file] = !straight ? .premultiplied : spriteFiles
+                .contains(file) ? .straightKept : .straightDropped
+        }
+    }
+
+    var maskFiles: Set<String> {
+        let effects = document.layers.flatMap(\.effects)
+        return Set(
+            effects.filter { $0.kind != .opacityMask }.compactMap(\.maskFile) + effects
+                .compactMap(\.timeOffsetFile)
+                + document.layers.compactMap { $0.particles?.maskFile }
+                + document.layers.compactMap(\.depthFile)
+        )
+    }
+
+    var flowFiles: Set<String> {
+        let effects = document.layers.flatMap(\.effects)
+        return Set(
+            effects.compactMap(\.flowFile) + effects.compactMap(\.patternFile)
+                + effects.filter { $0.kind == .opacityMask }.compactMap(\.maskFile)
+        )
+    }
+
+    /// The pictures `loadTextures` is about to ask for and does not hold yet. One left out here
+    /// is still decoded there, only later and alone.
+    func imagesToDecode(
+        spriteFiles: Set<String>,
+        normalFiles: Set<String>
+    ) -> Set<ImageRequest> {
+        var requests: Set<ImageRequest> = []
+        func add(_ file: String, _ alpha: ImageAlpha?) {
+            requests.insert(ImageRequest(url: fileURL(file), alpha: alpha))
+        }
+        for file in spriteFiles where particleTextures[file] == nil {
+            add(file, normalFiles.contains(file) ? .straightDropped : .straightKept)
+        }
+        for layer in document.layers {
+            if layer.kind == .image, !layer.imageFile.isEmpty, textures[layer.imageFile] == nil {
+                add(layer.imageFile, .premultiplied)
+            }
+            for graph in [layer.renderGraph] + layer.effects.map(\.renderGraph) {
+                for (file, alpha) in graph.map(Self.imageAlphas) ?? [:]
+                    where graphTextures["\(alpha):\(file)"] == nil
+                {
+                    add(file, alpha)
+                }
+            }
+            for part in [layer.model].compactMap({ $0 }) + (layer.modelParts ?? []) {
+                for file in part.surface?.images ?? [] where modelImages[file] == nil {
+                    add(file, .straightKept)
+                }
+            }
+        }
+        for material in document.meshMaterials ?? [] {
+            for file in material?.images.values.map({ $0 }) ?? []
+                where modelImages[file] == nil && SceneModelRenderer.layerObjectID(file) == nil
+            {
+                add(file, .straightKept)
+            }
+        }
+        for file in maskFiles where maskTextures[file] == nil {
+            add(file, nil)
+        }
+        for file in flowFiles where flowTextures[file] == nil {
+            add(file, .straightDropped)
+        }
+        return requests
+    }
+
+    /// Decodes on several threads. A picture that fails is left to `loadTextures`, which
+    /// reports the error.
+    static func decodeAhead(_ requests: Set<ImageRequest>, device: MTLDevice) -> [MTLTexture] {
+        guard requests.count > 1 else { return [] }
+        // Largest first, so no thread is left alone with a big one at the end.
+        let ordered = requests.map { request in
+            (request, (try? request.url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
+        }.sorted { $0.1 > $1.1 }.map(\.0)
+        let lock = NSLock()
+        var next = 0
+        var claimed: Set<String> = []
+        var textures: [MTLTexture] = []
+        // Each decode holds up to three full copies of its picture for a moment.
+        let threads = min(ordered.count, decodeThreads)
+        DispatchQueue.concurrentPerform(iterations: threads) { _ in
+            while true {
+                let index = lock.withLock {
+                    defer { next += 1 }
+                    return next
+                }
+                guard index < ordered.count else { return }
+                let request = ordered[index]
+                autoreleasepool {
+                    // The same picture under two names decodes once.
+                    guard let digest = try? contentDigest(of: request.url),
+                          lock.withLock({ claimed.insert(request.variant + digest).inserted }),
+                          let texture = try? cachedTexture(
+                              url: request.url,
+                              variant: request.variant,
+                              decode: { url in
+                                  guard let alpha = request.alpha else {
+                                      return try decodeMask(url: url, device: device)
+                                  }
+                                  return try decodeRGBA(url: url, device: device, alpha: alpha)
+                              }
+                          )
+                    else { return }
+                    lock.withLock { textures.append(texture) }
+                }
+            }
+        }
+        return textures
+    }
+
+    private static let decodeThreads = max(
+        1,
+        min(6, ProcessInfo.processInfo.activeProcessorCount - 2)
+    )
 
     private static let digestLock = NSLock()
     private nonisolated(unsafe) static var digests: [String: String] = [:]

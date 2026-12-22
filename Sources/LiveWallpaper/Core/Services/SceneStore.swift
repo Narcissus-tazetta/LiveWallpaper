@@ -39,11 +39,47 @@ enum SceneStore {
         guard FileManager.default.fileExists(atPath: url.path) else {
             return nil
         }
-        let (document, prepared) = try read(folder: folder, format: format)
-        if prepared.reshaped {
-            try keepCopyBeforeUpgrade(of: url, fromVersion: prepared.storedVersion)
+        let stored = try read(folder: folder, format: format)
+        if stored.reshaped {
+            try keepCopyBeforeUpgrade(of: url, fromVersion: stored.storedVersion)
         }
-        return document
+        return stored.value
+    }
+
+    /// Loads library scenes on several threads, moving geometry still held inline into files.
+    static func loadForRestore(videoPaths: Set<String>) -> [String: Result<SceneDocument, Error>] {
+        // Largest first, so no thread is left alone with a big one at the end.
+        let ordered = videoPaths.map { path in
+            let file = folderURL(forVideoPath: path).appendingPathComponent(documentFileName)
+            return (
+                path,
+                (try? file.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+            )
+        }.sorted { $0.1 > $1.1 }.map(\.0)
+        let lock = NSLock()
+        var results: [String: Result<SceneDocument, Error>] = [:]
+        DispatchQueue.concurrentPerform(iterations: ordered.count) { index in
+            let path = ordered[index]
+            let result = Result { try load(videoPath: path).map { loaded in
+                do {
+                    return try movingGeometryToFiles(loaded, videoPath: path)
+                } catch {
+                    // The scene still plays from the inline copy; only the memory saving is lost.
+                    AppLog.windowRefresh.error(
+                        "scene geometry not moved to files path=\(path, privacy: .public) error=\(error.localizedDescription, privacy: .public)"
+                    )
+                    return loaded
+                }
+            } }
+            lock.withLock {
+                switch result {
+                case let .success(document?): results[path] = .success(document)
+                case .success(nil): break
+                case let .failure(error): results[path] = .failure(error)
+                }
+            }
+        }
+        return results
     }
 
     /// For a scene folder that is not a library scene (an author's source folder).
@@ -52,25 +88,26 @@ enum SceneStore {
     }
 
     private static func decode(folder: URL) throws -> SceneDocument {
-        try read(folder: folder).document
+        try read(folder: folder).value
     }
 
     private static func read(
         folder: URL,
         format: StoredFormat = .scene
-    ) throws
-        -> (document: SceneDocument, prepared: StoredFormat.Prepared)
-    {
+    ) throws -> StoredFormat.Decoded<SceneDocument> {
         let sceneFile = folder.appendingPathComponent(documentFileName)
         // A missing file throws the same no-such-file error the read below would.
         let sceneSize = try Int64(sceneFile.regularFileSize())
         guard sceneSize <= maximumSceneJSONBytes else {
             throw ImportError.sceneDefinitionTooLarge(sceneSize, max: maximumSceneJSONBytes)
         }
-        let prepared = try format.prepare(Data(contentsOf: sceneFile))
         let decoder = JSONDecoder()
         decoder.userInfo[.sceneFolder] = folder
-        return try (decoder.decode(SceneDocument.self, from: prepared.data), prepared)
+        return try format.decode(
+            SceneDocument.self,
+            from: Data(contentsOf: sceneFile),
+            using: decoder
+        )
     }
 
     /// A dot name, so pruning (which skips those) leaves it alone. Kept once per version:
@@ -155,7 +192,8 @@ enum SceneStore {
     /// the result; without one, the result holds everything (for a package).
     static func encode(_ document: SceneDocument, folder: URL?) throws -> Data {
         let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        // Not pretty-printed: with long number lists, indentation is most of the file.
+        encoder.outputFormatting = [.sortedKeys]
         if let folder {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             encoder.userInfo[.sceneFolder] = folder

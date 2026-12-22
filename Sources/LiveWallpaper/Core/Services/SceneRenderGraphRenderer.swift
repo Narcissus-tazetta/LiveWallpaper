@@ -71,6 +71,10 @@ final class SceneRenderGraphRenderer {
     /// Targets that every frame starts by overwriting completely and that are not the output,
     /// so no content survives between frames and they can be lent out for the encode only.
     private let transientTargets: [SceneRenderGraph.Target]
+    /// Whether the output too starts each frame overwritten, so `encode` can lend it.
+    let canLendOutput: Bool
+    /// Targets whose content the next frame may read.
+    private let historyTargets: [SceneRenderGraph.Target]
     private let rigs: SceneSkeletonRegistry
     /// See `SceneRenderGraph.opensWithUnpremultiply`; `straightInputDraw` replaces the first pass.
     let opensWithUnpremultiply: Bool
@@ -143,6 +147,11 @@ final class SceneRenderGraphRenderer {
         self.pool = pool
         let transient = pool == nil ? [] : graph.transientTargetNames()
         transientTargets = graph.targets.filter { transient.contains($0.name) }
+        let canLendOutput = pool != nil && graph.overwritesOutput
+        self.canLendOutput = canLendOutput
+        historyTargets = graph.targets.filter {
+            !transient.contains($0.name) && !(canLendOutput && $0.name == graph.output)
+        }
         self.rigs = try rigs ?? SceneSkeletonRegistry()
         opensWithUnpremultiply = graph.opensWithUnpremultiply
         premultipliedSource = graph.premultipliedSource
@@ -308,6 +317,58 @@ final class SceneRenderGraphRenderer {
         return descriptor
     }
 
+    /// nil when the graph hands its input or an image on as it is.
+    private func outputTexture(
+        lent: Bool,
+        input: MTLTexture,
+        commandBuffer: MTLCommandBuffer
+    ) throws -> MTLTexture? {
+        if !lent, let kept = targets[graph.output] { return kept }
+        guard let target = graph.targets.first(where: { $0.name == graph.output }) else {
+            return nil
+        }
+        guard lent else {
+            let texture = try clearedTarget(target, input: input, commandBuffer: commandBuffer)
+            targets[graph.output] = texture
+            return texture
+        }
+        targets[graph.output] = nil
+        guard let texture = try pool?.acquire(
+            targetDescriptor(target, input: input), device: device
+        ) else {
+            throw GraphError(detail: "target \(graph.output) allocation failed")
+        }
+        return texture
+    }
+
+    private func clearedTarget(
+        _ target: SceneRenderGraph.Target,
+        input: MTLTexture,
+        commandBuffer: MTLCommandBuffer
+    ) throws -> MTLTexture {
+        let descriptor = try targetDescriptor(target, input: input)
+        guard let texture = device.makeTexture(descriptor: descriptor) else {
+            throw GraphError(detail: "target \(target.name) allocation failed")
+        }
+        texture.label = target.name
+        let clear = MTLRenderPassDescriptor()
+        clear.colorAttachments[0].texture = texture
+        clear.colorAttachments[0].loadAction = .clear
+        let color = target.clearColor ?? [0, 0, 0, 0]
+        clear.colorAttachments[0].clearColor = MTLClearColorMake(
+            color[0],
+            color[1],
+            color[2],
+            color[3]
+        )
+        clear.colorAttachments[0].storeAction = .store
+        guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: clear) else {
+            throw GraphError(detail: "target \(target.name) clear failed")
+        }
+        encoder.endEncoding()
+        return texture
+    }
+
     func encode(
         input: MTLTexture,
         images: [String: MTLTexture],
@@ -322,10 +383,13 @@ final class SceneRenderGraphRenderer {
         background: MTLTexture? = nil,
         inputIsStraight: Bool = false,
         leavesStraight: Bool = false,
+        lendsOutput: Bool = false,
         commandBuffer: MTLCommandBuffer
     ) throws -> MTLTexture {
         // `inputIsStraight` needs `opensWithUnpremultiply`, `leavesStraight` needs
         // `closesWithPremultiply`; the straight result is drawn into the output itself.
+        // `lendsOutput` needs `canLendOutput`: the output then belongs to the pool, and the
+        // caller releases it there once what reads it is encoded.
         let skipped = leavesStraight ? premultipliedSource : nil
         let pointer = cursor ?? lastPointer ?? SIMD2(0.5, 0.5)
         if let last = pointerPresses.last { pointerHeld = last.isDown }
@@ -344,33 +408,20 @@ final class SceneRenderGraphRenderer {
         let newSize = SIMD2(input.width, input.height)
         if newSize != size {
             targets.removeAll()
-            for target in graph.targets
-                where !transientTargets.contains(where: { $0.name == target.name })
-            {
-                let descriptor = try targetDescriptor(target, input: input)
-                guard let texture = device.makeTexture(descriptor: descriptor) else {
-                    throw GraphError(detail: "target \(target.name) allocation failed")
-                }
-                texture.label = target.name
-                targets[target.name] = texture
-                let clear = MTLRenderPassDescriptor()
-                clear.colorAttachments[0].texture = texture
-                clear.colorAttachments[0].loadAction = .clear
-                let color = target.clearColor ?? [0, 0, 0, 0]
-                clear.colorAttachments[0].clearColor = MTLClearColorMake(
-                    color[0],
-                    color[1],
-                    color[2],
-                    color[3]
+            for target in historyTargets {
+                targets[target.name] = try clearedTarget(
+                    target,
+                    input: input,
+                    commandBuffer: commandBuffer
                 )
-                clear.colorAttachments[0].storeAction = .store
-                guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: clear) else {
-                    throw GraphError(detail: "target \(target.name) clear failed")
-                }
-                encoder.endEncoding()
             }
             size = newSize
         }
+        let output = try outputTexture(
+            lent: lendsOutput,
+            input: input,
+            commandBuffer: commandBuffer
+        )
         var resources = targets
         var borrowed: [MTLTexture] = []
         defer { borrowed.forEach { pool?.release($0) } }
@@ -382,7 +433,8 @@ final class SceneRenderGraphRenderer {
             borrowed.append(texture)
             resources[target.name] = texture
         }
-        resources[skipped ?? graph.output] = targets[graph.output]
+        resources[graph.output] = output
+        resources[skipped ?? graph.output] = output
         resources["input"] = input
         if graph.readsBackground {
             guard let background
@@ -1247,6 +1299,10 @@ extension SceneRenderGraph {
     /// without clearing, carries the previous frame's content and is not among them.
     func transientTargetNames() -> Set<String> {
         Set(firstUseOverwrites().filter(\.value).keys).subtracting([output])
+    }
+
+    var overwritesOutput: Bool {
+        firstUseOverwrites()[output] == true
     }
 
     /// Whether a frame starts from what earlier frames left in a target, so its picture is

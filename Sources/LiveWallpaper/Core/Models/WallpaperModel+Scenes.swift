@@ -111,28 +111,18 @@ extension WallpaperModel {
         for path in videoOverrideByScreenID.values {
             candidatePaths.insert(path)
         }
-        for path in candidatePaths
-            where path.hasPrefix(cacheDirectory) || path.hasPrefix(externalDirectory)
-        {
+        let loadedScenes = SceneStore.loadForRestore(videoPaths: candidatePaths.filter {
+            $0.hasPrefix(cacheDirectory) || $0.hasPrefix(externalDirectory)
+        })
+        for (path, loaded) in loadedScenes {
             do {
-                if var loaded = try SceneStore.load(videoPath: path) {
-                    do {
-                        loaded = try SceneStore.movingGeometryToFiles(loaded, videoPath: path)
-                    } catch {
-                        // The scene still plays from the inline copy; only the memory saving is
-                        // lost.
-                        AppLog.windowRefresh.error(
-                            "scene geometry not moved to files path=\(path, privacy: .public) error=\(error.localizedDescription, privacy: .public)"
-                        )
-                    }
-                    let document = SceneScriptPermissions.restored(loaded, path: path)
-                    restored[path] = document
-                    if SceneStore.isNewerThanVideo(videoPath: path) {
-                        if document.hasUnapprovedScripts {
-                            sceneVideosAwaitingScriptApproval.insert(path)
-                        } else {
-                            unbaked.append(path)
-                        }
+                let document = try SceneScriptPermissions.restored(loaded.get(), path: path)
+                restored[path] = document
+                if SceneStore.isNewerThanVideo(videoPath: path) {
+                    if document.hasUnapprovedScripts {
+                        sceneVideosAwaitingScriptApproval.insert(path)
+                    } else {
+                        unbaked.append(path)
                     }
                 }
             } catch let error as StoredFormat.NewerVersionError {

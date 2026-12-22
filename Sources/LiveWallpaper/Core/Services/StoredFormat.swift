@@ -42,6 +42,13 @@ struct StoredFormat {
         let reshaped: Bool
     }
 
+    struct Decoded<Value> {
+        let value: Value
+        let storedVersion: Int
+        /// See `Prepared.reshaped`.
+        let reshaped: Bool
+    }
+
     static let versionKey = "formatVersion"
 
     /// `steps[n]` upgrades version n to n + 1; a file without a number is version 0.
@@ -75,6 +82,54 @@ struct StoredFormat {
             storedVersion: stored,
             reshaped: true
         )
+    }
+
+    /// `prepare` and the decoding in one pass over the file, unless its shape has to change
+    /// first. Scenes reach tens of megabytes, and reading the version alone parses it all.
+    func decode<Value: Decodable>(
+        _: Value.Type,
+        from data: Data,
+        using decoder: JSONDecoder
+    ) throws -> Decoded<Value> {
+        decoder.userInfo[Self.userInfoKey] = self
+        let file = try decoder.decode(StoredFile<Value>.self, from: data)
+        if let value = file.value {
+            return Decoded(value: value, storedVersion: file.version, reshaped: false)
+        }
+        let prepared = try prepare(data)
+        return try Decoded(
+            value: decoder.decode(Value.self, from: prepared.data),
+            storedVersion: prepared.storedVersion,
+            reshaped: prepared.reshaped
+        )
+    }
+
+    private static let userInfoKey = CodingUserInfoKey(rawValue: "storedFormat")!
+
+    private struct StoredFile<Value: Decodable>: Decodable {
+        let version: Int
+        /// nil when the stored shape is an older one.
+        let value: Value?
+
+        init(from decoder: Decoder) throws {
+            guard let format = decoder.userInfo[StoredFormat.userInfoKey] as? StoredFormat else {
+                preconditionFailure("decoded without StoredFormat.decode")
+            }
+            version = try decoder.container(keyedBy: VersionKey.self)
+                .decodeIfPresent(Int.self, forKey: .formatVersion) ?? 0
+            guard version >= 0 else {
+                throw InvalidVersionError()
+            }
+            guard version <= format.current else {
+                throw NewerVersionError(found: version, supported: format.current)
+            }
+            value = try format.steps[version...].allSatisfy(\.stampOnly)
+                ? Value(from: decoder) : nil
+        }
+
+        private enum VersionKey: String, CodingKey {
+            case formatVersion
+        }
     }
 
     func encode(_ value: some Encodable, using encoder: JSONEncoder) throws -> Data {

@@ -520,7 +520,12 @@ extension SceneRenderer {
         // nil once the picture may differ from one frame to the next for reasons
         // `UnchangedGraphOutput` does not record.
         var currentVersion: Int? = holdsStillPicture(layer, source: source) ? 0 : nil
+        // `current` while it is on loan from the pool: only the next effect reads it.
+        var lent: MTLTexture?
         for (index, effect) in effects.enumerated() {
+            let returned = lent
+            lent = nil
+            defer { returned.map(graphTexturePool.release) }
             if let graph = graphRenderers[effect.id] {
                 let picture = current
                 let inputIsStraight = currentIsStraight
@@ -547,6 +552,8 @@ extension SceneRenderer {
                     currentVersion = kept.version
                     continue
                 }
+                let lendsOutput = graph.canLendOutput && drawnFrom == nil
+                    && index + 1 < effects.count && closingLoopFade(graph, frame: input) == nil
                 current = try encodeClosingLoop(
                     graph,
                     id: effect.id,
@@ -569,9 +576,11 @@ extension SceneRenderer {
                         background: canvasSource ?? blackTexture,
                         inputIsStraight: inputIsStraight,
                         leavesStraight: leavesStraight,
+                        lendsOutput: lendsOutput,
                         commandBuffer: commandBuffer
                     )
                 }
+                if lendsOutput { lent = current }
                 if let drawnFrom {
                     graphOutputVersion += 1
                     unchangedGraphOutputs[effect.id] = UnchangedGraphOutput(

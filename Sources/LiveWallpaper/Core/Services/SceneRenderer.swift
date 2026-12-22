@@ -234,7 +234,7 @@ final class SceneRenderer {
     var importedShapes: [UUID: ImportedShapeCache] = [:]
     var floorMaterialIndex: Int?
     let graphTexturePool = SceneTexturePool()
-    private var graphTextures: [String: MTLTexture] = [:]
+    var graphTextures: [String: MTLTexture] = [:]
     var graphResources: [UUID: [String: MTLTexture]] = [:]
     var rigs: SceneSkeletonRegistry?
     var placementEvaluator: ScenePlacementEvaluator?
@@ -669,6 +669,12 @@ final class SceneRenderer {
         let spriteFiles = Set(document.layers.compactMap(\.particleSystem).flatMap(\.textureFiles))
         particleTextures = particleTextures.filter { spriteFiles.contains($0.key) }
         let normalFiles = Set(document.layers.compactMap(\.particleSystem).flatMap(\.normalFiles))
+        // The cache is weak: these references keep the pictures until each user below has its own.
+        let decodedAhead = Self.decodeAhead(
+            imagesToDecode(spriteFiles: spriteFiles, normalFiles: normalFiles),
+            device: device
+        )
+        defer { withExtendedLifetime(decodedAhead) {} }
         for file in spriteFiles where particleTextures[file] == nil {
             // Normal maps are opaque data; sprites keep their soft edge.
             let alpha: ImageAlpha = normalFiles.contains(file) ? .straightDropped : .straightKept
@@ -747,17 +753,7 @@ final class SceneRenderer {
         graphResources = [:]
         for (id, graph) in graphs {
             var resources: [String: MTLTexture] = [:]
-            // A particle sprite's alpha is its soft edge. Dropping it (as other straight images
-            // do) fills the whole quad with opaque black around the glow.
-            let spriteFiles = Set(
-                graph.passes.compactMap { $0.draw?.dynamic }.flatMap(\.materials.values)
-                    .flatMap { $0 }
-                    .compactMap { graph.images[$0.source] }
-            )
-            for file in Set(graph.images.values) {
-                let straight = graph.straightAlphaImages == true
-                let alpha: ImageAlpha = !straight ? .premultiplied : spriteFiles
-                    .contains(file) ? .straightKept : .straightDropped
+            for (file, alpha) in Self.imageAlphas(of: graph) {
                 let key = "\(alpha):\(file)"
                 let texture = try graphTextures[key] ?? Self.cachedTexture(
                     url: fileURL(file),
@@ -793,13 +789,7 @@ final class SceneRenderer {
             }
         }
 
-        let effects = document.layers.flatMap(\.effects)
-        let masks = Set(
-            effects.filter { $0.kind != .opacityMask }.compactMap(\.maskFile) + effects
-                .compactMap(\.timeOffsetFile)
-                + document.layers.compactMap { $0.particles?.maskFile }
-                + document.layers.compactMap(\.depthFile)
-        )
+        let masks = maskFiles
         maskTextures = maskTextures.filter { masks.contains($0.key) }
         for file in masks where maskTextures[file] == nil {
             maskTextures[file] = try Self
@@ -807,10 +797,7 @@ final class SceneRenderer {
                     try Self.decodeMask(url: url, device: device)
                 }
         }
-        let flows = Set(
-            effects.compactMap(\.flowFile) + effects.compactMap(\.patternFile)
-                + effects.filter { $0.kind == .opacityMask }.compactMap(\.maskFile)
-        )
+        let flows = flowFiles
         flowTextures = flowTextures.filter { flows.contains($0.key) }
         for file in flows where flowTextures[file] == nil {
             flowTextures[file] = try Self.cachedTexture(

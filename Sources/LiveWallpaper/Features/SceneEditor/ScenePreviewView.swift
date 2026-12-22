@@ -66,7 +66,7 @@ struct ScenePreviewView: NSViewRepresentable {
         painter?.onPreviewChange = { [weak view] in
             view?.layoutOverlays()
         }
-        view.sceneLayer?.renderer?.showsPaintTint = painter?.showsOverlay ?? true
+        view.applyPaintTint()
         view.locksViewport = desktopCrop != nil
         view.sceneLayer?.viewport = desktopCrop.map {
             SIMD4(Float($0.minX), Float($0.minY), Float($0.width), Float($0.height))
@@ -216,10 +216,50 @@ final class ScenePreviewNSView: NSView {
         SceneMetalLayer()
     }
 
+    func applyPaintTint() {
+        sceneLayer?.renderer?.showsPaintTint = painter?.showsOverlay ?? true
+    }
+
+    /// Edits of the scene on show apply at once; another scene is built off the main thread
+    /// first, as its pictures can take seconds to decode.
     func show(_ document: SceneDocument, videoPath: String) {
+        guard let sceneLayer else { return }
+        if sceneLayer.renderer != nil, sceneLayer.videoPath == videoPath {
+            present(document, videoPath: videoPath)
+            return
+        }
+        if sceneLayer.renderer != nil {
+            // Another scene's picture would stand in for this one while it builds.
+            sceneLayer.clear()
+        }
+        sceneLayer.buildRenderer(for: document, videoPath: videoPath) { [weak self] result in
+            guard let self else { return }
+            do {
+                try present(document, videoPath: videoPath, renderer: result.get())
+                // What was set while there was no renderer to take it.
+                applyPaintTint()
+                painter?.pushPreview()
+                layoutOverlays()
+            } catch {
+                AppLog.windowRefresh
+                    .error("scene preview failed: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+    }
+
+    private func present(
+        _ document: SceneDocument,
+        videoPath: String,
+        renderer: SceneRenderer? = nil
+    ) {
         do {
             let userProps = SceneMetalLayer.loadUserProperties(forVideoPath: videoPath)
-            try sceneLayer?.show(document, videoPath: videoPath, userProperties: userProps)
+            try sceneLayer?.show(
+                document,
+                videoPath: videoPath,
+                userProperties: userProps,
+                renderer: renderer
+            )
         } catch {
             AppLog.windowRefresh
                 .error("scene preview failed: \(error.localizedDescription, privacy: .public)")

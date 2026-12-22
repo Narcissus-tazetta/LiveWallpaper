@@ -303,4 +303,28 @@ final class StoredFormatTests: XCTestCase {
         XCTAssertEqual(loaded.newerVersionCount, 1)
         XCTAssertEqual(try String(contentsOf: newerFile, encoding: .utf8), newer)
     }
+
+    func testRestoringReadsEverySceneItCanAndReportsTheOthers() throws {
+        func video(_ name: String, scene: String?) throws -> String {
+            let path = directory.appendingPathComponent("\(name).mp4").path
+            guard let scene else { return path }
+            let folder = SceneStore.folderURL(forVideoPath: path)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try Data(scene.utf8).write(to: folder.appendingPathComponent("scene.json"))
+            return path
+        }
+        let good = try (0 ..< 8).map { try video("good\($0)", scene: Self.formatOneScene) }
+        let broken = try video("broken", scene: "{")
+        let newer = try video("newer", scene: #"{"formatVersion": 99}"#)
+        let plain = try video("plain", scene: nil)
+        let results = SceneStore.loadForRestore(videoPaths: Set(good + [broken, newer, plain]))
+        XCTAssertEqual(Set(results.keys), Set(good + [broken, newer]))
+        for path in good {
+            XCTAssertEqual(try results[path]?.get(), try SceneStore.load(videoPath: path))
+        }
+        XCTAssertThrowsError(try results[broken]?.get())
+        XCTAssertThrowsError(try results[newer]?.get()) {
+            XCTAssertEqual(($0 as? StoredFormat.NewerVersionError)?.found, 99)
+        }
+    }
 }
