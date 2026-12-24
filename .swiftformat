@@ -11,4 +11,4 @@
 --disable redundantReturn
 --disable trailingClosures
 --swiftversion 5.10
---exclude .build,.claude,dist,site,store-worker,homebrew-tap,we-cli,Sources/SceneScriptEngine/Sucrase.generated.swift
+--exclude .build,.claude,dist,site,store-worker,we-cli,Sources/SceneScriptEngine/Sucrase.generated.swift

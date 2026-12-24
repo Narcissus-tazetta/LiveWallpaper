@@ -27,8 +27,17 @@ enum SceneScriptHosts {
     /// A host for one runtime: each gets its own connection, so its scripts run on a
     /// thread of their own in the helper.
     static func make() -> SceneScriptHost {
-        FileManager.default
-            .fileExists(atPath: helperURL.path) ? HelperSceneScriptHost() : LocalSceneScriptHost()
+        if FileManager.default.fileExists(atPath: helperURL.path) {
+            return HelperSceneScriptHost()
+        }
+        if Bundle.main.bundleURL.pathExtension == "app" {
+            AppLog.sceneScript.warning(
+                "Script helper missing at \(helperURL.path); running scene scripts in-process without JIT"
+            )
+        } else {
+            AppLog.sceneScript.info("No script helper; running scene scripts in-process")
+        }
+        return LocalSceneScriptHost()
     }
 
     static func storageHandler(_ session: SceneScriptStorage.Session) -> SceneScriptProgram

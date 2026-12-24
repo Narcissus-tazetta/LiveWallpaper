@@ -33,7 +33,10 @@ extension WallpaperModel {
                     demotePreviousActiveSlotIfNeeded(forScreenID: screenID, newActivePath: path)
                     activeDedicatedPathByScreenID[screenID] = path
                 }
-                return dedicatedSlotsByScreenID[screenID]![path]!.player
+                if let slot = dedicatedSlotsByScreenID[screenID]?[path] {
+                    return slot.player
+                }
+                preconditionFailure("Dedicated slot vanished while reusing it: \(path)")
             }
             // 温存(warmStandby)状態から現在スロットへ昇格する場合。AVPlayerLooper は
             // templateItem を外部に公開せず、ループのたびに内部で保持したコピーを

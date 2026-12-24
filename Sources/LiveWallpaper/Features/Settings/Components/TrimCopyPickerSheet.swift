@@ -25,14 +25,14 @@ extension SettingsView {
                 Spacer(minLength: 0)
 
                 Button(model.localizedString("閉じる")) {
-                    isTrimCopyPickerPresented = false
+                    trimCopy.isPresented = false
                 }
                 .buttonStyle(.bordered)
             }
 
             SearchField(
                 placeholder: model.localizedString("壁紙を検索"),
-                text: $trimCopySearchText,
+                text: $trimCopy.searchText,
                 isFocused: $isTrimCopySearchFocused,
                 clearButtonLabel: model.localizedString("検索をクリア")
             )
@@ -41,12 +41,12 @@ extension SettingsView {
 
             if candidates.isEmpty {
                 SearchEmptyState(
-                    isSearchActive: !trimCopySearchText.trimmingCharacters(in: .whitespaces)
+                    isSearchActive: !trimCopy.searchText.trimmingCharacters(in: .whitespaces)
                         .isEmpty,
                     noContentText: model.localizedString("コピーできる壁紙がありません"),
                     noMatchText: model.localizedString("一致する壁紙がありません"),
                     clearButtonTitle: model.localizedString("検索をクリア"),
-                    onClearSearch: { trimCopySearchText = "" }
+                    onClearSearch: { trimCopy.searchText = "" }
                 )
             } else {
                 ScrollView {
@@ -62,27 +62,27 @@ extension SettingsView {
 
             HStack(spacing: 8) {
                 Button(model.localizedString("すべて選択")) {
-                    trimCopySelection = Set(candidates)
+                    trimCopy.selection = Set(candidates)
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
                 .disabled(candidates.isEmpty)
 
                 Button(model.localizedString("選択を解除")) {
-                    trimCopySelection = []
+                    trimCopy.selection = []
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                .disabled(trimCopySelection.isEmpty)
+                .disabled(trimCopy.selection.isEmpty)
 
                 Spacer(minLength: 0)
 
                 Button(model.localizedString("コピーする")) {
-                    wallpaperEditor.copyCurrentEdit(to: Array(trimCopySelection))
-                    isTrimCopyPickerPresented = false
+                    wallpaperEditor.copyCurrentEdit(to: Array(trimCopy.selection))
+                    trimCopy.isPresented = false
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(trimCopySelection.isEmpty)
+                .disabled(trimCopy.selection.isEmpty)
             }
         }
         .padding(20)
@@ -93,7 +93,7 @@ extension SettingsView {
     /// 何も起きないうえ、未保存の内容を上書き保存したように見えてしまう)。
     private func trimCopyCandidatePaths() -> [String] {
         let current = wallpaperEditor.resolvedVideoPath()
-        let query = trimCopySearchText.trimmingCharacters(in: .whitespaces).lowercased()
+        let query = trimCopy.searchText.trimmingCharacters(in: .whitespaces).lowercased()
         return model.allRegisteredVideoPaths.filter { path in
             guard path != current else {
                 return false
@@ -106,12 +106,12 @@ extension SettingsView {
     }
 
     private func trimCopyRow(path: String) -> some View {
-        let isSelected = trimCopySelection.contains(path)
+        let isSelected = trimCopy.selection.contains(path)
         return Button {
             if isSelected {
-                trimCopySelection.remove(path)
+                trimCopy.selection.remove(path)
             } else {
-                trimCopySelection.insert(path)
+                trimCopy.selection.insert(path)
             }
         } label: {
             HStack(spacing: 8) {

@@ -46,3 +46,6 @@ store-worker/packages/
 # private working notes (the canonical memory lives outside the repo)
 /memory/
 /docs/memory/
+
+# Wrangler local cache
+/.wrangler/

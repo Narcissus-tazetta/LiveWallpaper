@@ -428,14 +428,14 @@ extension SettingsView {
                model.webWallpaperFeatureEnabled
             {
                 Button {
-                    isWebWallpaperURLPopoverPresented = true
+                    webInput.isURLPopoverPresented = true
                 } label: {
                     Label(model.localizedString("Web壁紙を追加"), systemImage: "globe")
                         .labelStyle(.iconOnly)
                 }
                 .buttonStyle(.bordered)
                 .help(model.localizedString("Web壁紙を追加"))
-                .popover(isPresented: $isWebWallpaperURLPopoverPresented) {
+                .popover(isPresented: $webInput.isURLPopoverPresented) {
                     webWallpaperURLInputSection
                         .padding(16)
                         .frame(width: 360)
@@ -478,7 +478,7 @@ extension SettingsView {
 
             HStack(spacing: 8) {
                 PasteableTextField(
-                    text: $webURLInput,
+                    text: $webInput.urlInput,
                     placeholder: model.localizedString("https://example.com"),
                     onSubmit: submitWebWallpaperURL
                 )
@@ -486,7 +486,7 @@ extension SettingsView {
 
                 Button {
                     if let pasted = PasteboardPaste.readPlainText() {
-                        webURLInput = pasted
+                        webInput.urlInput = pasted
                     }
                 } label: {
                     Image(systemName: "doc.on.clipboard")
@@ -498,7 +498,7 @@ extension SettingsView {
                     submitWebWallpaperURL()
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(webURLInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(webInput.urlInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
 
             Divider()

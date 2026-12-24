@@ -122,13 +122,13 @@ extension SettingsView {
                    model.webWallpaperFeatureEnabled
                 {
                     Button {
-                        isEmptyStateWebPopoverPresented = true
+                        webInput.isEmptyStatePopoverPresented = true
                     } label: {
                         Label(model.localizedString("Web壁紙を追加"), systemImage: "globe")
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.large)
-                    .popover(isPresented: $isEmptyStateWebPopoverPresented) {
+                    .popover(isPresented: $webInput.isEmptyStatePopoverPresented) {
                         webWallpaperURLInputSection
                             .padding(16)
                             .frame(width: 360)

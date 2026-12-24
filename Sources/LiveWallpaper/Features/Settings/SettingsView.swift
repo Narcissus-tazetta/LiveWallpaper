@@ -31,9 +31,7 @@ struct SettingsView: View {
     @State var editorSubMode: EditorSubMode = .fit
     /// 「他の壁紙へコピー」ピッカーの状態。
     @State var isEditorWallpaperPickerPresented = false
-    @State var isTrimCopyPickerPresented: Bool = false
-    @State var trimCopySelection: Set<String> = []
-    @State var trimCopySearchText: String = ""
+    @State var trimCopy = TrimCopyPickerState()
     @State var isResetSettingsDialogPresented: Bool = false
     @State var librarySearchText: String = ""
     @State var isWallpaperShareSheetPresented: Bool = false
@@ -44,22 +42,15 @@ struct SettingsView: View {
     /// (wallpaperEditor.selectedVideoPath)には依存しない — 右クリックメニューや
     /// Storeタブのピッカーなど、編集タブを開かずに共有を始めた場合でも、選んだ動画を
     /// 誤りなく送るため専用の状態として保持する。
-    @State var storeShareTarget: StoreShareTarget?
-    @State var storeShareTitle: String = ""
-    @State var storeShareAuthor: String = ""
-    @State var storeShareLicense: String = ""
-    @State var storeShareStatus: StoreShareStatus = .idle
-    @State var isSuspendExclusionAppPickerPresented: Bool = false
-    @State var suspendExclusionAppPickerSearchText: String = ""
+    @State var storeShare = StoreShareFormState()
+    @State var suspendExclusionPicker = SuspendExclusionPickerState()
     @State var storeReportTargetEntry: StoreEntry?
     /// 取り下げ確認ダイアログを出している「自分の投稿」。誤タップでの即時取り下げを
     /// 防ぐため、ゴミ箱ボタンでは即実行せずここに立ててからダイアログで確定させる。
     @State var storeWithdrawTargetSubmission: StoreMySubmission?
     @State var currentWallpaperPreviewThumbnailPath: String?
     @State var currentLockScreenPreviewThumbnailPath: String?
-    @State var webURLInput: String = ""
-    @State var isWebWallpaperURLPopoverPresented: Bool = false
-    @State var isEmptyStateWebPopoverPresented: Bool = false
+    @State var webInput = WebWallpaperInputState()
     @State var authorSettingsContext: WallpaperAuthorSettingsContext?
     @State var webWallpaperNameEdit: InlineNameEdit<UUID>?
     @FocusState var focusedPlaylistID: UUID?
@@ -350,7 +341,7 @@ struct SettingsView: View {
             .sheet(isPresented: $isStoreSharePickerPresented) {
                 storeSharePickerSheet
             }
-            .sheet(item: $storeShareTarget) { target in
+            .sheet(item: $storeShare.target) { target in
                 storeShareSheet(path: target.path)
             }
             .confirmationDialog(

@@ -30,6 +30,11 @@ jobs:
             - name: Build
               run: swift build
 
+            - name: Build Quick Look extension and Screen Saver
+              run: |
+                  bash scripts/build_quicklook.sh 0.0.0-ci
+                  bash scripts/build_screensaver.sh 0.0.0-ci
+
             - name: Test
               run: swift test
 
@@ -122,3 +127,25 @@ jobs:
 
             - name: Test
               run: bun run test
+
+    site:
+        runs-on: ubuntu-latest
+        defaults:
+            run:
+                working-directory: site
+        steps:
+            - uses: actions/checkout@v4.4.0
+
+            - uses: oven-sh/setup-bun@v2.2.0
+
+            - name: Install
+              run: bun install --frozen-lockfile
+
+            - name: Check
+              run: bun run check
+
+            - name: Lint
+              run: bun run lint
+
+            - name: Build
+              run: bun run build

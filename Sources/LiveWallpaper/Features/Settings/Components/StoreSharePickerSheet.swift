@@ -8,11 +8,11 @@ extension SettingsView {
             return
         }
         isStoreSharePickerPresented = false
-        storeShareStatus = .idle
-        storeShareTitle = model.registeredVideoDisplayName(for: path)
-        storeShareAuthor = UserDefaults.standard.string(forKey: PrefsKey.storeShareAuthor) ?? ""
-        storeShareLicense = ""
-        storeShareTarget = StoreShareTarget(path: path)
+        storeShare.status = .idle
+        storeShare.title = model.registeredVideoDisplayName(for: path)
+        storeShare.author = UserDefaults.standard.string(forKey: PrefsKey.storeShareAuthor) ?? ""
+        storeShare.license = ""
+        storeShare.target = StoreShareTarget(path: path)
     }
 
     var storeSharePickerSheet: some View {

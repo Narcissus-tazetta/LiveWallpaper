@@ -31,7 +31,7 @@ extension SettingsView {
         .padding(12)
         .settingsCardBackground()
         .motionAnimation(Motion.quick, value: isDirty)
-        .sheet(isPresented: $isTrimCopyPickerPresented) {
+        .sheet(isPresented: $trimCopy.isPresented) {
             trimCopyPickerSheet
         }
     }
@@ -410,9 +410,9 @@ extension SettingsView {
             Spacer(minLength: 0)
 
             Button(model.localizedString("他の壁紙へコピー…")) {
-                trimCopySelection = []
-                trimCopySearchText = ""
-                isTrimCopyPickerPresented = true
+                trimCopy.selection = []
+                trimCopy.searchText = ""
+                trimCopy.isPresented = true
             }
             .buttonStyle(.bordered)
             .controlSize(.small)

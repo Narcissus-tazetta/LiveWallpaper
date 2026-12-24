@@ -30,8 +30,8 @@ extension SettingsView {
             guard response == .OK, let url = panel.url else { return }
             Task { @MainActor in
                 if await model.addLocalWebWallpaper(folder: url) {
-                    isWebWallpaperURLPopoverPresented = false
-                    isEmptyStateWebPopoverPresented = false
+                    webInput.isURLPopoverPresented = false
+                    webInput.isEmptyStatePopoverPresented = false
                 }
             }
         }
@@ -39,10 +39,10 @@ extension SettingsView {
 
     func submitWebWallpaperURL() {
         do {
-            _ = try model.addWebWallpaper(urlString: webURLInput)
-            webURLInput = ""
-            isWebWallpaperURLPopoverPresented = false
-            isEmptyStateWebPopoverPresented = false
+            _ = try model.addWebWallpaper(urlString: webInput.urlInput)
+            webInput.urlInput = ""
+            webInput.isURLPopoverPresented = false
+            webInput.isEmptyStatePopoverPresented = false
         } catch {
             if let urlError = error as? WebWallpaperURLError {
                 model.webWallpaperErrorMessage = model.localizedString(
