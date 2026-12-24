@@ -17,18 +17,18 @@ extension SettingsView {
                 }
                 Spacer(minLength: 0)
                 Button(model.localizedString("閉じる")) {
-                    storeShareTarget = nil
+                    storeShare.target = nil
                 }
                 .buttonStyle(.bordered)
-                .disabled(storeShareStatus == .submitting)
+                .disabled(storeShare.status == .submitting)
             }
 
             Form {
-                TextField(model.localizedString("タイトル"), text: $storeShareTitle)
-                TextField(model.localizedString("作者名"), text: $storeShareAuthor)
+                TextField(model.localizedString("タイトル"), text: $storeShare.title)
+                TextField(model.localizedString("作者名"), text: $storeShare.author)
                 TextField(
                     model.localizedString("ライセンス(任意、例: CC-BY-4.0)"),
-                    text: $storeShareLicense
+                    text: $storeShare.license
                 )
             }
 
@@ -38,7 +38,7 @@ extension SettingsView {
                     .foregroundColor(.secondary)
             }
 
-            switch storeShareStatus {
+            switch storeShare.status {
             case .idle:
                 EmptyView()
             case .submitting:
@@ -71,9 +71,9 @@ extension SettingsView {
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(
-                    storeShareStatus == .submitting
-                        || storeShareTitle.trimmingCharacters(in: .whitespaces).isEmpty
-                        || storeShareAuthor.trimmingCharacters(in: .whitespaces).isEmpty
+                    storeShare.status == .submitting
+                        || storeShare.title.trimmingCharacters(in: .whitespaces).isEmpty
+                        || storeShare.author.trimmingCharacters(in: .whitespaces).isEmpty
                 )
             }
         }
@@ -82,10 +82,10 @@ extension SettingsView {
     }
 
     func submitCurrentVideoToStore(path: String) {
-        let title = storeShareTitle.trimmingCharacters(in: .whitespaces)
-        let author = storeShareAuthor.trimmingCharacters(in: .whitespaces)
-        let license = storeShareLicense.trimmingCharacters(in: .whitespaces)
-        storeShareStatus = .submitting
+        let title = storeShare.title.trimmingCharacters(in: .whitespaces)
+        let author = storeShare.author.trimmingCharacters(in: .whitespaces)
+        let license = storeShare.license.trimmingCharacters(in: .whitespaces)
+        storeShare.status = .submitting
         Task {
             do {
                 let client = StoreClient(packageExporter: PackageExporter())
@@ -99,7 +99,7 @@ extension SettingsView {
                 )
                 // Saved only on success so a failed submit doesn't keep a mistyped name.
                 UserDefaults.standard.set(author, forKey: PrefsKey.storeShareAuthor)
-                storeShareStatus = .success(status: result.status)
+                storeShare.status = .success(status: result.status)
                 storeMySubmissions.record(
                     id: result.id,
                     title: title,
@@ -107,7 +107,7 @@ extension SettingsView {
                     withdrawToken: result.withdrawToken
                 )
             } catch {
-                storeShareStatus = .failure(message: error.localizedDescription)
+                storeShare.status = .failure(message: error.localizedDescription)
             }
         }
     }

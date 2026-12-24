@@ -64,7 +64,7 @@ extension WallpaperModel {
             // reading currentTime()/capturing would be meaningless. Just keep the
             // cached freeze image applied to the layers and stay paused.
             if isDeepSuspended {
-                applyFreezeImageToAllViews(lastCapturedFreezeFrameImage)
+                applyFreezeImageToAllViews(freezeFrame.image)
                 player.pause()
                 return
             }
@@ -87,9 +87,9 @@ extension WallpaperModel {
             // color).
             let capturedTime = player.currentTime()
             let freezeImage: CGImage?
-            if lastCapturedFreezeFrameVideoPath == currentVideoPath,
-               lastCapturedFreezeFrameTime == capturedTime,
-               let cachedImage = lastCapturedFreezeFrameImage
+            if freezeFrame.videoPath == currentVideoPath,
+               freezeFrame.time == capturedTime,
+               let cachedImage = freezeFrame.image
             {
                 freezeImage = cachedImage
             } else {
@@ -97,9 +97,9 @@ extension WallpaperModel {
                 AppLog.suspend.info(
                     "freeze capture t=\(capturedTime.seconds, format: .fixed(precision: 2)) item=\(Self.itemStatusLabel(player.currentItem), privacy: .public) image=\(freezeImage.map { "\($0.width)x\($0.height)" } ?? "nil", privacy: .public)"
                 )
-                lastCapturedFreezeFrameVideoPath = currentVideoPath
-                lastCapturedFreezeFrameTime = capturedTime
-                lastCapturedFreezeFrameImage = freezeImage
+                freezeFrame.videoPath = currentVideoPath
+                freezeFrame.time = capturedTime
+                freezeFrame.image = freezeImage
             }
             applyFreezeImageToAllViews(freezeImage)
             player.pause()

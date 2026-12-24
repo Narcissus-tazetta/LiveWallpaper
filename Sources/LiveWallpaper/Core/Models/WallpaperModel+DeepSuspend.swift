@@ -78,7 +78,7 @@ extension WallpaperModel {
         stopAllPlayers()
         isDeepSuspended = true
         AppLog.suspend.info(
-            "deep suspend: freed item, still=\(lastCapturedFreezeFrameImage != nil)"
+            "deep suspend: freed item, still=\(freezeFrame.image != nil)"
         )
     }
 
@@ -141,9 +141,9 @@ extension WallpaperModel {
         guard let path = currentVideoPath else {
             return
         }
-        let requestedTime = lastCapturedFreezeFrameTime
+        let requestedTime = freezeFrame.time
         AppLog.suspend.info(
-            "deep resume start still=\(lastCapturedFreezeFrameImage != nil) layersWithStill=\(playerViews.filter { $0.playerLayer.contents != nil }.count)/\(playerViews.count)"
+            "deep resume start still=\(freezeFrame.image != nil) layersWithStill=\(playerViews.filter { $0.playerLayer.contents != nil }.count)/\(playerViews.count)"
         )
         // Build the item detached (attach: false) so the freeze image on the
         // layers is preserved until the fresh item is ready to render.

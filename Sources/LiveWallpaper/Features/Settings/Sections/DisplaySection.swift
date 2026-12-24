@@ -398,12 +398,12 @@ extension SettingsView {
                     .foregroundColor(.secondary)
                 Spacer()
                 Button(model.localizedString("アプリを追加")) {
-                    suspendExclusionAppPickerSearchText = ""
-                    isSuspendExclusionAppPickerPresented = true
+                    suspendExclusionPicker.searchText = ""
+                    suspendExclusionPicker.isPresented = true
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                .popover(isPresented: $isSuspendExclusionAppPickerPresented, arrowEdge: .bottom) {
+                .popover(isPresented: $suspendExclusionPicker.isPresented, arrowEdge: .bottom) {
                     suspendExclusionAppPickerPopover
                 }
             }
@@ -500,9 +500,9 @@ extension SettingsView {
                 return !excluded.contains(model.normalizeBundleID(bundleID))
             }
             .filter { app in
-                suspendExclusionAppPickerSearchText.isEmpty
+                suspendExclusionPicker.searchText.isEmpty
                     || (app.localizedName ?? "").localizedCaseInsensitiveContains(
-                        suspendExclusionAppPickerSearchText
+                        suspendExclusionPicker.searchText
                     )
             }
             .sorted { ($0.localizedName ?? "") < ($1.localizedName ?? "") }
@@ -516,7 +516,7 @@ extension SettingsView {
 
             SearchField(
                 placeholder: model.localizedString("アプリ名で検索"),
-                text: $suspendExclusionAppPickerSearchText,
+                text: $suspendExclusionPicker.searchText,
                 isFocused: $isSuspendExclusionSearchFocused,
                 clearButtonLabel: model.localizedString("検索をクリア")
             )
@@ -529,12 +529,12 @@ extension SettingsView {
             let candidates = runningAppExclusionCandidates
             if candidates.isEmpty {
                 SearchEmptyState(
-                    isSearchActive: !suspendExclusionAppPickerSearchText.isEmpty,
+                    isSearchActive: !suspendExclusionPicker.searchText.isEmpty,
                     noContentText: model.localizedString("除外できるアプリがありません"),
                     noMatchText: model.localizedString("一致するアプリがありません"),
                     clearButtonTitle: model.localizedString("検索をクリア"),
                     onClearSearch: {
-                        suspendExclusionAppPickerSearchText = ""; isSuspendExclusionSearchFocused =
+                        suspendExclusionPicker.searchText = ""; isSuspendExclusionSearchFocused =
                             true
                     }
                 )
@@ -575,7 +575,7 @@ extension SettingsView {
             Divider()
 
             Button(model.localizedString("Finderから他のアプリを選択…")) {
-                isSuspendExclusionAppPickerPresented = false
+                suspendExclusionPicker.isPresented = false
                 selectAppForSuspendExclusion()
             }
             .buttonStyle(.link)

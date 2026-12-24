@@ -1613,7 +1613,7 @@ extension WallpaperModel {
             || batteryReduceLoadActive)
         var listening: Set<String> = []
         defer {
-            sceneSilenceListeningDisplayIDs = listening
+            sceneSilence.listeningDisplayIDs = listening
             updateSceneSilenceWatch()
         }
         for view in playerViews {

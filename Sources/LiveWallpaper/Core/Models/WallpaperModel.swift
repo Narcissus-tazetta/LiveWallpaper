@@ -80,19 +80,13 @@ final class WallpaperModel: ObservableObject {
     var sceneSoundObservers: [NSObjectProtocol] = []
     var sceneSoundCancellable: AnyCancellable?
     var sceneSoundLiveCancellable: AnyCancellable?
-    /// When a shown scene that listens to sound last heard any; see WallpaperModel+SceneSilence.
-    var lastSceneSoundAt = Date.distantPast
-    var sceneSilenceListeningDisplayIDs: Set<String> = []
-    var isWatchingSceneSilence = false
-    var sceneSilenceCheck: DispatchWorkItem?
+    var sceneSilence = SceneSilenceTracking()
     let sceneSilenceSubscriptionID = UUID()
     var suspendedDisplayIDs: Set<String> = []
     /// Screens auto-paused because windows cover them, without the forced freezes
     /// (pause, battery, Reduce Motion) that suspendedDisplayIDs also contains.
     var coveredDisplayIDs: Set<String> = []
-    var lastCapturedFreezeFrameVideoPath: String?
-    var lastCapturedFreezeFrameTime: CMTime?
-    var lastCapturedFreezeFrameImage: CGImage?
+    var freezeFrame = FreezeFrameCache()
     var deepSuspendWorkItem: DispatchWorkItem?
     var isDeepSuspended: Bool = false
     var isDeepResuming: Bool = false
