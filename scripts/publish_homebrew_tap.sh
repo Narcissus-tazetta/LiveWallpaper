@@ -43,7 +43,10 @@ if [[ -f "$TAP_SOURCE_DIR/README.md" ]]; then
 fi
 
 if [[ -n "$(git status --porcelain)" ]]; then
-  git add Casks/livewallpaper.rb README.md
+  git add Casks/livewallpaper.rb
+  if [[ -f README.md ]]; then
+    git add README.md
+  fi
   git commit -m "chore(cask): livewallpaper $(ruby -e 'print File.read("Casks/livewallpaper.rb")[/version "([^"]+)"/, 1]')"
   git push -u origin "HEAD:${TAP_BRANCH}"
   echo "Published ${TAP_REPO}@${TAP_BRANCH}"

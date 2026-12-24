@@ -110,6 +110,7 @@ jobs:
 
             - name: Install create-dmg
               if: steps.release_state.outputs.published != 'true'
+              # Homebrew core does not keep versioned create-dmg formulas, so the latest release is installed here.
               run: brew install create-dmg
 
             - name: Build zip
@@ -234,7 +235,7 @@ jobs:
                   python3 -m venv "$RUNNER_TEMP/pyenv"
                   source "$RUNNER_TEMP/pyenv/bin/activate"
                   python -m pip install -q --upgrade pip
-                  python -m pip install -q cryptography
+                  python -m pip install -q cryptography==46.0.5
                   ZIP_PATH="dist/LiveWallpaper-macos-v${RELEASE_VERSION}.zip"
                   DOWNLOAD_URL="https://github.com/Narcissus-tazetta/LiveWallpaper/releases/download/v${RELEASE_VERSION}/LiveWallpaper-macos-v${RELEASE_VERSION}.zip"
                   SPARKLE_ED_SIGNATURE="$(python scripts/sign_zip.py "$KEY_FILE" "$ZIP_PATH")"
