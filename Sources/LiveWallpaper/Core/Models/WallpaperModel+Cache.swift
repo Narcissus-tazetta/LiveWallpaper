@@ -13,7 +13,7 @@ extension WallpaperModel {
             )
             NSWorkspace.shared.open(directory)
         } catch {
-            return
+            AppLog.store.error("Could not open cache folder \(directory.path): \(error)")
         }
     }
 

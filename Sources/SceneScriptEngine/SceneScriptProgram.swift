@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import JavaScriptCore
+import os
 
 /// One scene script compiled for JavaScriptCore: a module bundle keeps one context for
 /// its whole life, a plain script gets a fresh context for every evaluation.
@@ -816,8 +817,18 @@ struct SPI {
         setExecutionTimeLimit(group, limit, callback, info)
     }
 
+    /// Without the statistics the memory limit cannot be enforced, so say so once.
+    private static let warnMemoryLimitUnenforced: Void = {
+        Logger(subsystem: "com.sakana.livewallpaper", category: "sceneScript").warning(
+            "JSGetMemoryUsageStatistics is unavailable or returned nothing; script memory limit is not enforced"
+        )
+    }()
+
     func memoryUsage(_ ctx: JSContextRef) -> Int {
-        guard let memoryStatistics, let object = memoryStatistics(ctx) else { return 0 }
+        guard let memoryStatistics, let object = memoryStatistics(ctx) else {
+            _ = Self.warnMemoryLimitUnenforced
+            return 0
+        }
         func number(_ name: String) -> Int {
             let value = JSObjectGetProperty(ctx, object, SceneScriptProgram.string(name), nil)
             let number = JSValueToNumber(ctx, value, nil)

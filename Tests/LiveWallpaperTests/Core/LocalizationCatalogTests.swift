@@ -21,6 +21,21 @@ final class LocalizationCatalogTests: XCTestCase {
         return try XCTUnwrap(NSDictionary(contentsOf: url) as? [String: String], url.path)
     }
 
+    private func stringsDict(_ language: String) throws -> [String: [String: Any]] {
+        let url = Self.resources.appendingPathComponent("\(language).lproj/Localizable.stringsdict")
+        return try XCTUnwrap(NSDictionary(contentsOf: url) as? [String: [String: Any]], url.path)
+    }
+
+    private func stringsDictLanguages() throws -> [String] {
+        let fm = FileManager.default
+        return try languages().filter { language in
+            let url = Self.resources.appendingPathComponent(
+                "\(language).lproj/Localizable.stringsdict"
+            )
+            return fm.fileExists(atPath: url.path)
+        }
+    }
+
     private func languages() throws -> [String] {
         try FileManager.default.contentsOfDirectory(atPath: Self.resources.path)
             .filter { $0.hasSuffix(".lproj") }
@@ -90,5 +105,48 @@ final class LocalizationCatalogTests: XCTestCase {
         XCTAssertEqual(Self.formatSpecifiers(in: "%@ / 上限%@"), ["@", "@"])
         XCTAssertEqual(Self.formatSpecifiers(in: "%2$@ then %1$lld"), ["lld", "@"])
         XCTAssertEqual(Self.formatSpecifiers(in: "100%% done %d"), ["d"])
+    }
+
+    func testStringsDictMatchesReferenceKeys() throws {
+        let reference = try Set(stringsDict(Self.referenceLanguage).keys)
+        XCTAssertFalse(reference.isEmpty)
+        let others = try stringsDictLanguages().filter { $0 != Self.referenceLanguage }
+        XCTAssertFalse(others.isEmpty)
+        for language in others {
+            let keys = try Set(stringsDict(language).keys)
+            XCTAssertEqual(
+                reference.subtracting(keys).sorted(),
+                [],
+                "\(language) stringsdict is missing keys"
+            )
+            XCTAssertEqual(
+                keys.subtracting(reference).sorted(),
+                [],
+                "\(language) stringsdict has keys en does not"
+            )
+        }
+    }
+
+    func testStringsDictKeepsFormatSpecifiers() throws {
+        for language in try stringsDictLanguages() {
+            for (key, entry) in try stringsDict(language) {
+                let expected = Self.formatSpecifiers(in: key)
+                guard !expected.isEmpty else { continue }
+                for (varName, rawValue) in entry where varName != "NSStringLocalizedFormatKey" {
+                    guard let rule = rawValue as? [String: Any] else { continue }
+                    for (form, formValue) in rule {
+                        guard
+                            form != "NSStringFormatSpecTypeKey",
+                            form != "NSStringFormatValueTypeKey",
+                            let text = formValue as? String
+                        else { continue }
+                        XCTAssertEqual(
+                            Self.formatSpecifiers(in: text), expected,
+                            "\(language) stringsdict: \(key) [\(varName).\(form)] → \(text)"
+                        )
+                    }
+                }
+            }
+        }
     }
 }

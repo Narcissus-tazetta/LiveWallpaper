@@ -200,10 +200,12 @@ extension SceneRenderer {
     )
 
     private static let digestLock = NSLock()
+    /// Entries are cheap to recompute, so a full table is simply dropped.
+    static let digestCapacity = 512
     private nonisolated(unsafe) static var digests: [String: String] = [:]
 
     /// Hashing reads the whole file, so the result is remembered per file identity.
-    private static func contentDigest(of url: URL) throws -> String {
+    static func contentDigest(of url: URL) throws -> String {
         let values = try url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
         let identity = [
             url.standardizedFileURL.path,
@@ -219,9 +221,18 @@ extension SceneRenderer {
         let digest = try SHA256.hash(data: Data(contentsOf: url, options: .mappedIfSafe))
             .map { String(format: "%02x", $0) }.joined()
         digestLock.lock()
+        if digests.count >= digestCapacity {
+            digests.removeAll(keepingCapacity: true)
+        }
         digests[identity] = digest
         digestLock.unlock()
         return digest
+    }
+
+    static var cachedDigestCount: Int {
+        digestLock.lock()
+        defer { digestLock.unlock() }
+        return digests.count
     }
 
     func fileURL(_ name: String) -> URL {

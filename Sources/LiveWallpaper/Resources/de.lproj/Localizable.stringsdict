@@ -34,6 +34,22 @@
 			<string>%d Regeln aktiviert</string>
 		</dict>
 	</dict>
+	<key>%d件の割り当て</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%d zugewiesen</string>
+			<key>other</key>
+			<string>%d zugewiesen</string>
+		</dict>
+	</dict>
 	<key>%d件は尺が足りずスキップしました</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
