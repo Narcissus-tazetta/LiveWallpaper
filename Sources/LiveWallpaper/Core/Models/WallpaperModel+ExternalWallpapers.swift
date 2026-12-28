@@ -16,6 +16,17 @@ extension WallpaperModel {
         externalWallpaperMonitor = monitor
         monitor.start()
         reconcileImportedExternalWallpapersThumbnails()
+        removeUnusedExternalScenes()
+    }
+
+    private func removeUnusedExternalScenes() {
+        var kept = Set(externalWallpapers.map(\.path))
+        kept.formUnion(libraryVideoPaths)
+        kept.formUnion(videoOverrideByScreenID.values)
+        if let currentVideoPath { kept.insert(currentVideoPath) }
+        Task.detached(priority: .utility) { [kept] in
+            ExternalWallpaperProviderMonitor.removeUnusedBakedScenes(keeping: kept)
+        }
     }
 
     var activeExternalWallpaper: ExternalWallpaper? {
@@ -370,6 +381,16 @@ extension WallpaperModel {
             return
         }
         registerImportedScene(document, path: wallpaper.path)
+        do {
+            try FileManager.default.setAttributes(
+                [.modificationDate: Date()],
+                ofItemAtPath: URL(fileURLWithPath: wallpaper.path).deletingLastPathComponent().path
+            )
+        } catch {
+            AppLog.externalWallpapers.error(
+                "could not mark baked scene as used: \(error.localizedDescription, privacy: .public)"
+            )
+        }
         readyExternalScenes[wallpaper.id] = revision
         AppLog.externalWallpapers
             .info("reused cached baked scene \(wallpaper.id, privacy: .public)")
@@ -385,8 +406,11 @@ extension WallpaperModel {
         }
         let id = wallpaper.id
         let videoPath = wallpaper.path
+        let cleanup = externalSceneCleanups[id]
         let task = Task { @MainActor [weak self] in
+            await cleanup?.value
             do {
+                try Task.checkCancellation()
                 // Copying tens of megabytes of images stays off the main thread.
                 // The previous scene goes with the folder below; its allowed scripts are what a
                 // rewritten copy of the same package must keep.
@@ -468,10 +492,10 @@ extension WallpaperModel {
                 if pendingShowExternalWallpaperID == id {
                     showExternalWallpaper(id: id)
                 }
-            } catch is CancellationError {
-                // discardExternalScene cancelled it and cleans up.
-                return
             } catch {
+                // discardExternalScene cancelled it and cleans up. Any error can follow from
+                // that, since the folder went away under the work.
+                if Task.isCancelled { return }
                 AppLog.externalWallpapers.error(
                     "scene \(id, privacy: .public) could not be prepared: \(error.localizedDescription, privacy: .public)"
                 )
@@ -488,18 +512,27 @@ extension WallpaperModel {
         if pendingShowExternalWallpaperID == id {
             pendingShowExternalWallpaperID = nil
         }
-        externalScenePreparations.removeValue(forKey: id)?.task.cancel()
+        let preparation = externalScenePreparations.removeValue(forKey: id)?.task
+        preparation?.cancel()
         readyExternalScenes.removeValue(forKey: id)
         failedExternalScenes.removeValue(forKey: id)
         let videoPath = ExternalWallpaperProviderMonitor.bakedScenePath(forID: id)
         sceneDocumentsByPath.removeValue(forKey: videoPath)
         sceneBakedTimesOfDay.removeValue(forKey: videoPath)
         sceneBakeProgress.removeValue(forKey: videoPath)
-        removeBakedExternalScenes(at: URL(fileURLWithPath: videoPath).deletingLastPathComponent())
+        let folder = URL(fileURLWithPath: videoPath).deletingLastPathComponent()
+        Self.removeBakedExternalScenes(at: folder)
+        if let preparation {
+            // The copy under way does not stop, and puts the folder back.
+            externalSceneCleanups[id] = Task { @MainActor in
+                await preparation.value
+                Self.removeBakedExternalScenes(at: folder)
+            }
+        }
         objectWillChange.send()
     }
 
-    private func removeBakedExternalScenes(at folder: URL) {
+    private static func removeBakedExternalScenes(at folder: URL) {
         guard FileManager.default.fileExists(atPath: folder.path) else {
             return
         }

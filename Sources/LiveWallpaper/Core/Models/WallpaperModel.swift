@@ -372,6 +372,9 @@ final class WallpaperModel: ObservableObject {
     @Published var failedExternalScenes: [String: Date] = [:]
     /// External scene ID → the revision being copied and baked.
     var externalScenePreparations: [String: (revision: Date, task: Task<Void, Never>)] = [:]
+    /// External scene ID → the clean-up of its cancelled preparation. The copy of a scene
+    /// cannot be interrupted, so the next preparation waits for this before using the folder.
+    var externalSceneCleanups: [String: Task<Void, Never>] = [:]
     /// A scene chosen before its bake finished, shown as soon as it is ready.
     var pendingShowExternalWallpaperID: String?
     /// 自動停止(作業中の停止など)の対象から除外する画面ID。ここに含まれる画面は

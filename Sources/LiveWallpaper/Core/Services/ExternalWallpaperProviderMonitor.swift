@@ -221,10 +221,59 @@ final class ExternalWallpaperProviderMonitor {
 
     /// LiveWallpaper's own copies of the scenes providers offer, baked into videos.
     /// Kept apart from the library folder, so clearing the cache or restoring the
-    /// library never meets them; emptied on launch and as providers go away.
-    nonisolated static var bakedScenesDirectoryURL: URL {
+    /// library never meets them; removed as providers go away, or by `removeUnusedBakedScenes`
+    /// when that happened while the app was not running. Only tests change it.
+    nonisolated(unsafe) static var bakedScenesDirectoryURL: URL =
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("LiveWallpaper/ExternalScenes", isDirectory: true)
+
+    /// A provider may start long after the app, and an outdated bake still carries the
+    /// scripts the user allowed over to the next one, so only long unused ones go.
+    /// A folder's modification date is when its bake was last made or reused.
+    nonisolated static func removeUnusedBakedScenes(keeping keptPaths: Set<String>) {
+        let manager = FileManager.default
+        guard manager.fileExists(atPath: bakedScenesDirectoryURL.path) else {
+            return
+        }
+        let day: TimeInterval = 24 * 60 * 60
+        // By name: the listing may spell the same location differently (/var, /private/var).
+        let keptNames = Set(keptPaths.map {
+            URL(fileURLWithPath: $0).deletingLastPathComponent().lastPathComponent
+        })
+        let folders: [URL]
+        do {
+            folders = try manager.contentsOfDirectory(
+                at: bakedScenesDirectoryURL,
+                includingPropertiesForKeys: [.contentModificationDateKey, .isDirectoryKey]
+            )
+        } catch {
+            AppLog.externalWallpapers.error(
+                "could not list baked scenes: \(error.localizedDescription, privacy: .public)"
+            )
+            return
+        }
+        for folder in folders where !keptNames.contains(folder.lastPathComponent) {
+            do {
+                let values = try folder.resourceValues(
+                    forKeys: [.contentModificationDateKey, .isDirectoryKey]
+                )
+                guard values.isDirectory == true, let used = values.contentModificationDate else {
+                    continue
+                }
+                let isEmpty = try manager.contentsOfDirectory(atPath: folder.path).isEmpty
+                guard Date().timeIntervalSince(used) > (isEmpty ? day : 30 * day) else {
+                    continue
+                }
+                try manager.removeItem(at: folder)
+                AppLog.externalWallpapers.info(
+                    "removed unused baked scene \(folder.lastPathComponent, privacy: .public)"
+                )
+            } catch {
+                AppLog.externalWallpapers.error(
+                    "could not remove unused baked scene \(folder.path, privacy: .public): \(error.localizedDescription, privacy: .public)"
+                )
+            }
+        }
     }
 
     struct BakedSceneMeta: Codable, Equatable {
