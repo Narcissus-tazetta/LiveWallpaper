@@ -54,7 +54,7 @@ final class WallpaperReconversionController: NSObject, ObservableObject {
         self.completion = completion
         launchTask = Task {
             if providerPID() == nil {
-                let application = URL(fileURLWithPath: "/Applications/we-import.app")
+                let application = ExternalWallpaperProviderMonitor.providerApplicationURL
                 guard FileManager.default.fileExists(atPath: application.path) else {
                     fail("壁紙の取り込み元アプリが見つかりません。取り込み元アプリを起動してください。")
                     return

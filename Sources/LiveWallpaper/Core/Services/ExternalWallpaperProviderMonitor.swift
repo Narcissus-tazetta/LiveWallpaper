@@ -60,6 +60,10 @@ struct ExternalWallpaperManifest: Decodable {
 /// so a manifest left behind by a dead process shows nothing.
 @MainActor
 final class ExternalWallpaperProviderMonitor {
+    /// Where the provider app's own build script installs it.
+    nonisolated static let providerApplicationURL =
+        URL(fileURLWithPath: "/Applications/WE Import.app")
+
     nonisolated static var directoryURL: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("LiveWallpaper/Providers", isDirectory: true)

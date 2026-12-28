@@ -2,27 +2,26 @@ import AppKit
 import UniformTypeIdentifiers
 
 extension AppDelegate {
-    @objc func openSettings() {
+    /// Leaves the window on the tab it is showing.
+    func showSettingsWindow() {
         syncLaunchAtLoginState()
         refreshSpacesForSettingsUI()
         settingsWindowController?.showWindow(nil)
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    @objc func openSettings() {
+        showSettingsWindow()
         NotificationCenter.default.post(name: .openSettingsTab, object: nil)
     }
 
     @objc func openWallpaperTab() {
-        syncLaunchAtLoginState()
-        refreshSpacesForSettingsUI()
-        settingsWindowController?.showWindow(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        showSettingsWindow()
         NotificationCenter.default.post(name: .openWallpaperTab, object: nil)
     }
 
     @objc func openWallpaperFitTab() {
-        syncLaunchAtLoginState()
-        refreshSpacesForSettingsUI()
-        settingsWindowController?.showWindow(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        showSettingsWindow()
         NotificationCenter.default.post(name: .openWallpaperFitTab, object: nil)
     }
 

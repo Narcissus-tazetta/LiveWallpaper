@@ -14,7 +14,7 @@ extension AppDelegate {
 
     private func presentNewerSceneNotice() {
         guard !wallpaperModel.scenesFromNewerVersion.isEmpty else { return }
-        openSettings()
+        showSettingsWindow()
         guard let window = settingsWindowController?.window else { return }
         guard window.attachedSheet == nil else {
             window.afterAttachedSheetEnds { [weak self] in self?.presentNewerSceneNotice() }

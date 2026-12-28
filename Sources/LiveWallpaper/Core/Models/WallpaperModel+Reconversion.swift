@@ -42,13 +42,11 @@ extension WallpaperModel {
                                 )
                         }
                     }
-                    let scene = try await Task.detached(priority: .utility) {
-                        try await ReconvertedSceneFiles.replace(
-                            source: source.appendingPathComponent("wallpaper.scene"),
-                            videoPath: path,
-                            backup: backupRoot.appendingPathComponent(id)
-                        )
-                    }.value
+                    let scene = try await replaceReconvertedScene(
+                        itemID: id, path: path,
+                        converted: source.appendingPathComponent("wallpaper.scene"),
+                        backup: backupRoot.appendingPathComponent(id)
+                    )
                     sceneHistories.removeValue(forKey: path)
                     sceneComparisonSnapshots.removeValue(forKey: path)
                     SceneScriptPermissions.carry(scene, replacing: previous, path: path)
@@ -172,6 +170,48 @@ extension WallpaperModel {
         scheduleWindowRebuild(delay: 0.05)
         refreshLocalWebEnvironment()
         return failures
+    }
+
+    /// The provider converts with the author's defaults, so what the user chose in the author
+    /// settings needs a conversion of its own.
+    private func replaceReconvertedScene(
+        itemID: String, path: String, converted: URL, backup: URL
+    ) async throws -> SceneDocument {
+        let saved = try LocalWebSettings.loadScene(videoPath: path)
+        guard !saved.values.isEmpty else {
+            return try await Task.detached(priority: .utility) {
+                try await ReconvertedSceneFiles.replace(
+                    source: converted, videoPath: path, backup: backup
+                )
+            }.value
+        }
+        // The provider refuses values the current version no longer declares.
+        let declared = try await Task.detached(priority: .utility) {
+            try Set((SceneStore.load(sceneFolder: converted).properties ?? []).map(\.id))
+        }.value
+        var settings = saved
+        settings.values = saved.values.filter { declared.contains($0.key) }
+        let values = settings.values
+        var scene: SceneDocument?
+        try await SceneAuthorSettingsConversion.apply(
+            sourceDirectory: nil, itemID: itemID, values: values
+        ) { configured in
+            scene = try await Task.detached(priority: .utility) {
+                try await ReconvertedSceneFiles.replace(
+                    source: configured, videoPath: path, backup: backup, userProperties: values
+                )
+            }.value
+        }
+        guard let scene else {
+            preconditionFailure("apply returned without installing or throwing")
+        }
+        if settings != saved {
+            try settings.save(
+                key: "authorSettings.scene."
+                    + URL(fileURLWithPath: path).standardizedFileURL.path
+            )
+        }
+        return scene
     }
 }
 

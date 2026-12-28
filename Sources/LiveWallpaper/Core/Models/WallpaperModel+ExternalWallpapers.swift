@@ -588,7 +588,9 @@ extension WallpaperModel {
         }
     }
 
-    func openExternalWallpaperProvider() {
+    func openExternalWallpaperProvider(
+        applicationURL appURL: URL = ExternalWallpaperProviderMonitor.providerApplicationURL
+    ) {
         var activated = false
         for wallpaper in externalWallpapers {
             if let pid = wallpaper.providerPID,
@@ -605,7 +607,6 @@ extension WallpaperModel {
             deliverImmediately: true
         )
         if !activated {
-            let appURL = URL(fileURLWithPath: "/Applications/we-import.app")
             if FileManager.default.fileExists(atPath: appURL.path) {
                 NSWorkspace.shared.openApplication(
                     at: appURL,

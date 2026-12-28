@@ -47,7 +47,7 @@ enum SceneAuthorSettingsConversion {
             options: .atomic
         )
         if !providerIsRunning() {
-            let application = URL(fileURLWithPath: "/Applications/we-import.app")
+            let application = ExternalWallpaperProviderMonitor.providerApplicationURL
             guard FileManager.default.fileExists(atPath: application.path) else {
                 throw ConversionError(message: "壁紙の取り込み元アプリが見つかりません。取り込み元アプリを起動してください。")
             }

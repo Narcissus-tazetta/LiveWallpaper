@@ -488,7 +488,10 @@ final class ExternalWallpaperTests: XCTestCase {
         }
         defer { DistributedNotificationCenter.default().removeObserver(observer) }
 
-        model.openExternalWallpaperProvider()
+        // The real one would start, and offer its wallpapers to the app in daily use.
+        model.openExternalWallpaperProvider(
+            applicationURL: URL(fileURLWithPath: "/nonexistent/provider.app")
+        )
         wait(for: [expectation], timeout: 2.0)
     }
 }

@@ -16,7 +16,7 @@ extension AppDelegate {
         guard let request = wallpaperModel.sceneScriptApprovalRequests.first,
               !isPresentingSceneScriptApproval
         else { return }
-        openSettings()
+        showSettingsWindow()
         guard let window = settingsWindowController?.window else { return }
         guard window.attachedSheet == nil else {
             // Another sheet is up; ask once it is gone.
