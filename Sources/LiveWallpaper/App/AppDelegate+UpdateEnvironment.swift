@@ -82,7 +82,7 @@ extension AppDelegate {
                 + "\n\n"
                 + localized("LiveWallpaper.app を /Applications に移動して再起動してから、もう一度お試しください。")
         alert.alertStyle = .warning
-        alert.runModal()
+        alert.showFromRunLoop()
     }
 
     func ensureUpdateEnvironmentOrNotify(title: String) -> Bool {
@@ -105,12 +105,10 @@ extension AppDelegate {
                 )
             }
             #if !DEBUG
-                DispatchQueue.main.async {
-                    self.showUpdateEnvironmentAlert(
-                        issues: issues,
-                        title: self.localized("アップデートを有効化するにはアプリをApplicationsに移動してください")
-                    )
-                }
+                showUpdateEnvironmentAlert(
+                    issues: issues,
+                    title: localized("アップデートを有効化するにはアプリをApplicationsに移動してください")
+                )
             #endif
         }
     }

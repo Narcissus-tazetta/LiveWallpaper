@@ -248,7 +248,7 @@ final class ShareExportController: ObservableObject {
         alert.informativeText = message
         alert.alertStyle = .warning
         NSApp.activate(ignoringOtherApps: true)
-        alert.runModal()
+        alert.showFromRunLoop()
     }
 }
 
