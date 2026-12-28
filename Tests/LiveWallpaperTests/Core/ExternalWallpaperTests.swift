@@ -339,13 +339,16 @@ final class ExternalWallpaperTests: XCTestCase {
     func testSceneWithdrawnWhileBeingPreparedLeavesNoFolder() async throws {
         let wallpaper = try offeredScene()
         let folder = URL(fileURLWithPath: wallpaper.path).deletingLastPathComponent()
-        for delay: UInt64 in [0, 1_000_000, 5_000_000, 20_000_000] {
+        for delay: UInt64 in [0, 1_000_000, 5_000_000, 20_000_000, 1_000_000_000] {
             let model = WallpaperModel()
             model.updateExternalWallpapers([wallpaper])
             try await Task.sleep(nanoseconds: delay)
+            // On a slow machine the sleep can outlast the preparation.
+            let wasPreparing = model.isPreparingExternalScene(wallpaper)
             model.updateExternalWallpapers([])
-            let cleanup = try XCTUnwrap(model.externalSceneCleanups[wallpaper.id])
-            await cleanup.value
+            let cleanup = model.externalSceneCleanups[wallpaper.id]
+            XCTAssertEqual(cleanup != nil, wasPreparing)
+            await cleanup?.value
             XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
             XCTAssertFalse(model.didFailToPrepareExternalScene(wallpaper))
         }
