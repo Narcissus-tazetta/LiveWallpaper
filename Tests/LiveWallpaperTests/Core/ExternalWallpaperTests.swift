@@ -8,6 +8,7 @@ import XCTest
 final class ExternalWallpaperTests: XCTestCase {
     private var directory: URL!
     private var videoURL: URL!
+    private let userBakedScenesURL = ExternalWallpaperProviderMonitor.bakedScenesDirectoryURL
 
     override func setUpWithError() throws {
         directory = FileManager.default.temporaryDirectory
@@ -18,9 +19,12 @@ final class ExternalWallpaperTests: XCTestCase {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         videoURL = directory.appendingPathComponent("video.mp4")
         try Data([0]).write(to: videoURL)
+        ExternalWallpaperProviderMonitor.bakedScenesDirectoryURL = directory
+            .appendingPathComponent("ExternalScenes", isDirectory: true)
     }
 
     override func tearDownWithError() throws {
+        ExternalWallpaperProviderMonitor.bakedScenesDirectoryURL = userBakedScenesURL
         try FileManager.default.removeItem(at: directory)
     }
 
@@ -327,6 +331,90 @@ final class ExternalWallpaperTests: XCTestCase {
         XCTAssertFalse(
             thirdModel.isExternalWallpaperReady(wallpaper),
             "rebake required when app signature changes"
+        )
+        thirdModel.updateExternalWallpapers([])
+        await thirdModel.externalSceneCleanups[id]?.value
+    }
+
+    func testSceneWithdrawnWhileBeingPreparedLeavesNoFolder() async throws {
+        let wallpaper = try offeredScene()
+        let folder = URL(fileURLWithPath: wallpaper.path).deletingLastPathComponent()
+        for delay: UInt64 in [0, 1_000_000, 5_000_000, 20_000_000, 1_000_000_000] {
+            let model = WallpaperModel()
+            model.updateExternalWallpapers([wallpaper])
+            try await Task.sleep(nanoseconds: delay)
+            // On a slow machine the sleep can outlast the preparation.
+            let wasPreparing = model.isPreparingExternalScene(wallpaper)
+            model.updateExternalWallpapers([])
+            let cleanup = model.externalSceneCleanups[wallpaper.id]
+            XCTAssertEqual(cleanup != nil, wasPreparing)
+            await cleanup?.value
+            XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
+            XCTAssertFalse(model.didFailToPrepareExternalScene(wallpaper))
+        }
+    }
+
+    func testSceneOfferedAgainWhileItsCancelledPreparationRunsBecomesReady() async throws {
+        let wallpaper = try offeredScene()
+        let model = WallpaperModel()
+        for _ in 0 ..< 3 {
+            model.updateExternalWallpapers([wallpaper])
+            try await Task.sleep(nanoseconds: 2_000_000)
+            model.updateExternalWallpapers([])
+        }
+        model.updateExternalWallpapers([wallpaper])
+        let deadline = Date().addingTimeInterval(60)
+        while model.isPreparingExternalScene(wallpaper), Date() < deadline {
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTAssertTrue(model.isExternalWallpaperReady(wallpaper))
+        XCTAssertTrue(SceneStore.hasScene(videoPath: wallpaper.path))
+    }
+
+    func testOnlyLongUnusedBakedScenesAreRemoved() throws {
+        let manager = FileManager.default
+        let day: TimeInterval = 24 * 60 * 60
+        func bake(_ id: String, daysAgo: Double, empty: Bool = false) throws -> String {
+            let path = ExternalWallpaperProviderMonitor.bakedScenePath(forID: id)
+            let folder = URL(fileURLWithPath: path).deletingLastPathComponent()
+            try manager.createDirectory(at: folder, withIntermediateDirectories: true)
+            if !empty { try Data([0]).write(to: URL(fileURLWithPath: path)) }
+            try manager.setAttributes(
+                [.modificationDate: Date().addingTimeInterval(-daysAgo * day)],
+                ofItemAtPath: folder.path
+            )
+            return path
+        }
+        let unused = try bake("unused", daysAgo: 31)
+        let recent = try bake("recent", daysAgo: 29)
+        let kept = try bake("kept", daysAgo: 60)
+        let empty = try bake("empty", daysAgo: 2, empty: true)
+        let newEmpty = try bake("newEmpty", daysAgo: 0, empty: true)
+
+        ExternalWallpaperProviderMonitor.removeUnusedBakedScenes(keeping: [kept])
+
+        func hasFolder(_ path: String) -> Bool {
+            manager.fileExists(atPath: URL(fileURLWithPath: path).deletingLastPathComponent().path)
+        }
+        XCTAssertFalse(hasFolder(unused))
+        XCTAssertTrue(hasFolder(recent))
+        XCTAssertTrue(hasFolder(kept))
+        XCTAssertFalse(hasFolder(empty))
+        XCTAssertTrue(hasFolder(newEmpty))
+    }
+
+    private func offeredScene() throws -> ExternalWallpaper {
+        let folder = try writeSceneFolder()
+        let id = "test-\(UUID().uuidString).json/a"
+        return try ExternalWallpaper(
+            id: id, providerName: "P", name: "Sky",
+            path: ExternalWallpaperProviderMonitor.bakedScenePath(forID: id),
+            sceneFolderPath: folder.path,
+            sceneRevision: XCTUnwrap(
+                FileManager.default.attributesOfItem(
+                    atPath: folder.appendingPathComponent("scene.json").path
+                )[.modificationDate] as? Date
+            )
         )
     }
 

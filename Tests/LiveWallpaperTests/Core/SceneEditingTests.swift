@@ -181,6 +181,60 @@ final class SceneEditingTests: XCTestCase {
         XCTAssertFalse(hidden.isShowingScene)
     }
 
+    func testRetiredWallpaperViewDropsItsSceneWhileStillReferenced() async throws {
+        let video = directory.appendingPathComponent("retired.mp4")
+        let view = PlayerView(frame: NSRect(x: 0, y: 0, width: 64, height: 64))
+        var appeared = false
+        view.sceneDidAppear = { appeared = true }
+        // The video never becomes ready, which hideScene would wait for.
+        view.player = AVPlayer()
+        try view.showScene(
+            makeScene(videoURL: video), videoPath: video.path, freeClock: true, timeOfDay: .day,
+            maximumFramesPerSecond: nil, storageScreen: "test"
+        )
+        for _ in 0 ..< 100 where !appeared {
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTAssertTrue(appeared)
+        let sceneLayers = (view.layer?.sublayers ?? []).flatMap { $0.sublayers ?? [] }
+            .compactMap { $0 as? SceneMetalLayer }
+        weak var renderer = sceneLayers.first?.renderer
+        XCTAssertNotNil(renderer)
+        view.retire()
+        for _ in 0 ..< 40 where renderer != nil {
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTAssertNil(renderer)
+        XCTAssertFalse(view.isShowingScene)
+        XCTAssertNil(view.playerLayer.player)
+    }
+
+    func testHiddenSceneFreesItsLayerAndCanBeShownAgain() async throws {
+        let video = directory.appendingPathComponent("again.mp4")
+        let scene = try makeScene(videoURL: video)
+        let view = PlayerView(frame: NSRect(x: 0, y: 0, width: 64, height: 64))
+        var appeared = 0
+        view.sceneDidAppear = { appeared += 1 }
+        func sceneLayers() -> [SceneMetalLayer] {
+            (view.layer?.sublayers ?? []).flatMap { $0.sublayers ?? [] }
+                .compactMap { $0 as? SceneMetalLayer }
+        }
+        for round in 1 ... 2 {
+            try view.showScene(
+                scene, videoPath: video.path, freeClock: true, timeOfDay: .day,
+                maximumFramesPerSecond: nil, storageScreen: "test"
+            )
+            for _ in 0 ..< 100 where appeared < round {
+                try await Task.sleep(nanoseconds: 20_000_000)
+            }
+            XCTAssertEqual(appeared, round)
+            XCTAssertEqual(sceneLayers().count, 1)
+            view.hideScene()
+            XCTAssertTrue(sceneLayers().isEmpty)
+            XCTAssertFalse(view.isShowingScene)
+        }
+    }
+
     private func waitForRenderer(_ preview: ScenePreviewNSView) async throws {
         for _ in 0 ..< 200 where preview.sceneLayer?.renderer == nil {
             try await Task.sleep(nanoseconds: 20_000_000)

@@ -38,7 +38,7 @@ final class PlayerView: NSView {
     private let cursorOverlayView = CursorEffectsOverlayView()
 
     /// Sits right above the video and under the switch-effect layer, with the video's
-    /// fit/zoom frame (syncSceneFrame). Created on first use.
+    /// fit/zoom frame (syncSceneFrame). Exists only while a scene is shown.
     private var sceneLayer: SceneMetalLayer?
     /// While the baked video is out of date (an edit is still being baked), the
     /// player's time does not match the scene's loop.
@@ -343,7 +343,7 @@ final class PlayerView: NSView {
         guard let sceneLayer else { return }
         if sceneLayer.renderer == nil {
             // Nothing drawn yet: only the build is to stop.
-            if sceneLayer.buildingVideoPath != nil { removeScene() }
+            if sceneLayer.buildingVideoPath != nil { discardSceneLayer() }
             return
         }
         guard sceneRemovalObservation == nil else {
@@ -352,7 +352,7 @@ final class PlayerView: NSView {
         sceneCoversVideo = false
         updateVideoRendering()
         guard playerLayer.player != nil, !playerLayer.isReadyForDisplay else {
-            removeScene()
+            discardSceneLayer()
             return
         }
         let observation = playerLayer
@@ -383,8 +383,7 @@ final class PlayerView: NSView {
         guard sceneRemovalObservation != nil else {
             return
         }
-        sceneRemovalObservation = nil
-        removeScene()
+        discardSceneLayer()
     }
 
     private func removeScene() {
@@ -393,6 +392,28 @@ final class PlayerView: NSView {
         }
         sceneLayer.clear()
         sceneLayer.isHidden = true
+    }
+
+    /// A hidden Metal layer keeps its drawables, two screen-sized pictures (about 40 MB on a
+    /// built-in Retina display), so it goes along with the scene; showScene makes another.
+    private func discardSceneLayer() {
+        sceneRemovalObservation = nil
+        guard let sceneLayer else { return }
+        sceneLayer.clear()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        sceneLayer.removeFromSuperlayer()
+        CATransaction.commit()
+        self.sceneLayer = nil
+    }
+
+    /// For a view leaving the screen for good. `hideScene` keeps the scene up until the video
+    /// is ready, and AppKit may hold on to the view itself long after its window closes; its
+    /// scene's textures (over 1 GB for a large one) must not wait for that.
+    func retire() {
+        discardSceneLayer()
+        sceneCoversVideo = false
+        player = nil
     }
 
     private var isTransitioning: Bool {
