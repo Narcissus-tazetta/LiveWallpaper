@@ -14,6 +14,9 @@ struct InitialFocusSink: NSViewRepresentable {
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             guard let window else { return }
+            // A window shown right after this view is made picks its responder before the block
+            // runs.
+            window.initialFirstResponder = self
             DispatchQueue.main.async { [weak self, weak window] in
                 guard let self, let window, window.firstResponder === window else {
                     return
