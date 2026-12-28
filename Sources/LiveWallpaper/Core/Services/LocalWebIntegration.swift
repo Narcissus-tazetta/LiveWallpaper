@@ -113,10 +113,12 @@ final class LocalWebIntegration: ObservableObject {
         }
     }
 
-    /// Reading every running app's bundle identifier blocks the caller for a while;
-    /// a nonisolated async function runs off the main actor.
-    private nonisolated static func runningBundleIdentifiers() async -> Set<String> {
-        Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
+    /// Runs every second, so it asks for the players alone: listing every running app costs
+    /// over 20 times as much. A nonisolated async function runs off the main actor.
+    private nonisolated static func runningPlayerIDs() async -> Set<String> {
+        Set(WebNowPlayingReader.playerIDs.filter {
+            !NSRunningApplication.runningApplications(withBundleIdentifier: $0).isEmpty
+        })
     }
 
     private func reconcileMedia() {
@@ -126,7 +128,7 @@ final class LocalWebIntegration: ObservableObject {
                 guard let self else { return }
                 do {
                     while !Task.isCancelled {
-                        let running = await Self.runningBundleIdentifiers()
+                        let running = await Self.runningPlayerIDs()
                         let snapshot = try await reader.read(runningIDs: running)
                         try Task.checkCancellation()
                         lastMedia = snapshot

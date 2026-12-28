@@ -18,6 +18,8 @@ struct WebNowPlaying: Codable, Equatable {
 }
 
 final class WebNowPlayingReader: @unchecked Sendable {
+    static let playerIDs = ["com.apple.Music", "com.spotify.client"]
+
     private let artwork = WebMediaArtwork()
     private let queue = DispatchQueue(label: "LiveWallpaper.webNowPlaying", qos: .utility)
     private var artworkCache: [String: String] = [:]
@@ -37,7 +39,7 @@ final class WebNowPlayingReader: @unchecked Sendable {
 
     private func readSynchronously(runningIDs: Set<String>) throws -> WebNowPlaying {
         var snapshots: [WebNowPlaying] = []
-        for id in ["com.apple.Music", "com.spotify.client"] where runningIDs.contains(id) {
+        for id in Self.playerIDs where runningIDs.contains(id) {
             // The track can vanish between Apple events (track change, stop), and a busy
             // player can miss the 2 s timeout; neither is a failure of the automation
             // itself, so this poll skips the player. Permission errors still propagate.
