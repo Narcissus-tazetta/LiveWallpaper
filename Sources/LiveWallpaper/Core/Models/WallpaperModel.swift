@@ -373,8 +373,11 @@ final class WallpaperModel: ObservableObject {
     /// External scene ID → the revision that failed to bake; tried again when the
     /// provider writes a new one.
     @Published var failedExternalScenes: [String: Date] = [:]
-    /// External scene ID → the revision being copied and baked.
-    var externalScenePreparations: [String: (revision: Date, task: Task<Void, Never>)] = [:]
+    /// External scene ID → the revision being copied and baked, or waiting to be (no task).
+    var externalScenePreparations: [String: (revision: Date, task: Task<Void, Never>?)] = [:]
+    /// Scenes are prepared one at a time: each loads all its textures, over 1 GB for a
+    /// large one, and an app update prepares every offered scene again.
+    var isExternalScenePreparationRunning = false
     /// External scene ID → the clean-up of its cancelled preparation. The copy of a scene
     /// cannot be interrupted, so the next preparation waits for this before using the folder.
     var externalSceneCleanups: [String: Task<Void, Never>] = [:]
