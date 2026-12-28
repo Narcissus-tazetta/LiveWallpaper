@@ -44,6 +44,64 @@ final class SceneAdaptiveFramerateBakeTests: XCTestCase {
         return doc
     }
 
+    /// A model wanting the video of each of `count` scenes, none of them baked yet.
+    private func makeModel(sceneCount count: Int) throws -> (WallpaperModel, [String]) {
+        let model = WallpaperModel()
+        let paths = try (0 ..< count).map { index in
+            let video = directory.appendingPathComponent("queued-\(index).mp4")
+            let scene = try makeScene(videoURL: video)
+            try SceneStore.save(scene, videoPath: video.path)
+            model.registerImportedScene(scene, path: video.path)
+            model.videoOverrideByScreenID["test-\(index)"] = video.path
+            return video.path
+        }
+        return (model, paths)
+    }
+
+    func testScenesAreBakedOneAtATime() async throws {
+        let (model, paths) = try makeModel(sceneCount: 3)
+        for path in paths {
+            model.scheduleSceneBake(path: path)
+        }
+        model.bakeAllScenesNowIfPending()
+        var mostAtOnce = 0
+        let deadline = Date().addingTimeInterval(60)
+        while !model.scenesBakeRunning.isEmpty, Date() < deadline {
+            // Set only while a bake is writing, not while it waits.
+            mostAtOnce = max(mostAtOnce, model.sceneBakeProgress.count)
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
+        XCTAssertEqual(mostAtOnce, 1)
+        XCTAssertEqual(model.sceneBakeFailures, [:])
+        for path in paths {
+            XCTAssertTrue(FileManager.default.fileExists(atPath: path))
+        }
+    }
+
+    func testSceneNoLongerWantedIsDroppedWhenItsTurnComes() async throws {
+        let (model, paths) = try makeModel(sceneCount: 2)
+        for path in paths {
+            model.scheduleSceneBake(path: path)
+            model.bakeSceneNowIfPending(path: path)
+        }
+        model.videoOverrideByScreenID["test-1"] = nil
+        let deadline = Date().addingTimeInterval(60)
+        while !model.scenesBakeRunning.isEmpty, Date() < deadline {
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: paths[0]))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: paths[1]))
+        XCTAssertTrue(model.sceneStaleVideoPaths.contains(paths[1]))
+
+        model.videoOverrideByScreenID["test-1"] = paths[1]
+        model.bakeSceneVideoIfOutOfDate(path: paths[1])
+        model.bakeSceneNowIfPending(path: paths[1])
+        while !model.scenesBakeRunning.isEmpty, Date() < deadline {
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: paths[1]))
+    }
+
     func testBakeGentleSceneProduces30FPSVideo() async throws {
         let video = directory.appendingPathComponent("gentle.mp4")
         // One turn per 10 s moves the rim of a 64x64 canvas well under a pixel per frame

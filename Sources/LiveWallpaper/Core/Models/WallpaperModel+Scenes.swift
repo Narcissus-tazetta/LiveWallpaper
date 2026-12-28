@@ -1236,13 +1236,23 @@ extension WallpaperModel {
         // The scene stays marked out of date until the hand-over after the bake; a refresh
         // in between must not take this version for one the desktop has not baked yet.
         shownSceneBakeAttempts.insert(shownSceneBakeAttempt(path: path))
-        AppLog.windowRefresh.info(
-            "scene bake start path=\(path, privacy: .public), quality=\(bakeQuality.rawValue, privacy: .public)"
-        )
-        sceneBakeTasks[path] = Task { [weak self] in
-            guard let self else {
+        let previousBake = lastSceneBake
+        let task = Task { [weak self] in
+            await previousBake?.value
+            guard let self, !Task.isCancelled else {
                 return
             }
+            // Other wallpapers may have been chosen during the wait.
+            guard sceneVideoIsWanted(path: path) else {
+                AppLog.windowRefresh.info(
+                    "scene bake dropped, no longer shown path=\(path, privacy: .public)"
+                )
+                cancelSceneBake(path: path)
+                return
+            }
+            AppLog.windowRefresh.info(
+                "scene bake start path=\(path, privacy: .public), quality=\(bakeQuality.rawValue, privacy: .public)"
+            )
             let succeeded: Bool
             do {
                 try await bakeScene(
@@ -1304,6 +1314,8 @@ extension WallpaperModel {
                     }
                 }
         }
+        sceneBakeTasks[path] = task
+        lastSceneBake = task
     }
 
     /// Bakes a scene that is not in the library (one an external app offers), with

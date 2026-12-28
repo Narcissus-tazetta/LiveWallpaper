@@ -205,8 +205,11 @@ final class WallpaperModel: ObservableObject {
     @Published var sceneAIWork: [UUID: SceneAIWork] = [:]
     var sceneBakeWorkItems: [String: DispatchWorkItem] = [:]
     var sceneBakeTasks: [String: Task<Void, Never>] = [:]
+    /// The bake started last. The next waits for it: each holds its own copy of a scene's
+    /// textures, over 1 GB for a large one.
+    var lastSceneBake: Task<Void, Never>?
     var sceneBakeGenerations: [String: UUID] = [:]
-    /// Scenes whose bake is writing now, as opposed to waiting for edits to settle.
+    /// Scenes whose bake is writing or next in line, as opposed to waiting for edits to settle.
     @Published var scenesBakeRunning: Set<String> = []
     /// Scenes edited since their video was baked, whose bake waits until their
     /// scripts are allowed or stopped.
