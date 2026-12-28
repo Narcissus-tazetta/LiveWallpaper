@@ -85,7 +85,7 @@ extension WallpaperModel {
     private static let sceneHandOverDelay: TimeInterval = 1.0
 
     func isScene(path: String) -> Bool {
-        sceneDocumentsByPath[path] != nil
+        sceneDocumentsByPath.contains(path)
     }
 
     func setBakeQuality(_ quality: BakeQuality) {
@@ -101,7 +101,7 @@ extension WallpaperModel {
             return
         }
         let externalDirectory = ExternalWallpaperProviderMonitor.bakedScenesDirectoryURL.path
-        var restored: [String: SceneDocument] = [:]
+        var restored = SceneLibrary()
         var fromNewerVersion: Set<String> = []
         var unbaked: [String] = []
         var candidatePaths = Set(libraryVideoPaths)
@@ -111,13 +111,25 @@ extension WallpaperModel {
         for path in videoOverrideByScreenID.values {
             candidatePaths.insert(path)
         }
-        let loadedScenes = SceneStore.loadForRestore(videoPaths: candidatePaths.filter {
-            $0.hasPrefix(cacheDirectory) || $0.hasPrefix(externalDirectory)
-        })
+        var toRead: Set<String> = []
+        for path in candidatePaths
+            where path.hasPrefix(cacheDirectory) || path.hasPrefix(externalDirectory)
+        {
+            // One newer than its video is about to be baked, or asks about its scripts.
+            if let note = SceneRestoreNote.current(videoPath: path),
+               !SceneStore.isNewerThanVideo(videoPath: path)
+            {
+                restored.addUnread(path, note: note)
+            } else {
+                toRead.insert(path)
+            }
+        }
+        let loadedScenes = SceneStore.loadForRestore(videoPaths: toRead)
         for (path, loaded) in loadedScenes {
             do {
                 let document = try SceneScriptPermissions.restored(loaded.get(), path: path)
                 restored[path] = document
+                noteForNextLaunch(document, path: path)
                 if SceneStore.isNewerThanVideo(videoPath: path) {
                     if document.hasUnapprovedScripts {
                         sceneVideosAwaitingScriptApproval.insert(path)
@@ -144,6 +156,17 @@ extension WallpaperModel {
             scheduleSceneBake(path: path)
         }
         startSceneTimeOfDayUpdates()
+    }
+
+    private func noteForNextLaunch(_ document: SceneDocument, path: String) {
+        do {
+            try SceneRestoreNote(document, videoPath: path)?.write(videoPath: path)
+        } catch {
+            // The next launch reads the scene itself.
+            AppLog.windowRefresh.error(
+                "scene restore note not written path=\(path, privacy: .public) error=\(error.localizedDescription, privacy: .public)"
+            )
+        }
     }
 
     /// Makes a one-layer scene from a still image and bakes it. Returns the video path
@@ -1148,7 +1171,7 @@ extension WallpaperModel {
     /// Bakes a scene whose video lags behind its edits, once it is chosen for the
     /// lock screen or the screen saver.
     func bakeSceneVideoIfOutOfDate(path: String?) {
-        guard let path, sceneDocumentsByPath[path] != nil, sceneBakeWorkItems[path] == nil,
+        guard let path, isScene(path: path), sceneBakeWorkItems[path] == nil,
               !scenesBakeRunning.contains(path),
               sceneStaleVideoPaths.contains(path) || SceneStore.isNewerThanVideo(videoPath: path)
         else { return }
@@ -1439,7 +1462,7 @@ extension WallpaperModel {
         paths.formUnion(wallpaperPresentationByPath.keys)
         paths.formUnion(wallpaperEditByPath.keys)
         paths.formUnion(registeredVideoPaths)
-        paths.formUnion(sceneDocumentsByPath.keys)
+        paths.formUnion(sceneDocumentsByPath.paths)
         paths.formUnion(scenesBaking)
         paths.formUnion(scenesBakeRunning)
         paths.formUnion(sceneStaleVideoPaths)
@@ -1531,7 +1554,27 @@ extension WallpaperModel {
 
     /// The scenes the screens show, whether drawn live or played as their videos.
     var shownSceneDocuments: [SceneDocument] {
-        shownVideoPaths.compactMap { sceneDocumentsByPath[$0] }
+        shownVideoPaths.compactMap { shownSceneDocument(path: $0) }
+    }
+
+    /// nil also while the scene is still being read, off the main thread: its video plays
+    /// until then, as it does while the scene's pictures load.
+    func shownSceneDocument(path: String) -> SceneDocument? {
+        guard sceneDocumentsByPath.isUnread(path) else {
+            return sceneDocumentsByPath[path]
+        }
+        if sceneDocumentsByPath.beginReading(path) {
+            Task { [weak self] in
+                let document = await Task.detached(priority: .userInitiated) {
+                    SceneLibrary.read(path)
+                }.value
+                guard let self else { return }
+                sceneDocumentsByPath.finishReading(path, document: document)
+                syncSceneSound()
+                refreshCursorEffects()
+            }
+        }
+        return nil
     }
 
     static func drawsSceneLive(
@@ -1633,7 +1676,7 @@ extension WallpaperModel {
                   let displayID = displayIDByWindow[ObjectIdentifier(window)],
                   let path = resolvedOverridePath(forScreenID: displayID)
                   ?? (isWebWallpaperActive ? nil : currentVideoPath),
-                  let document = sceneDocumentsByPath[path]
+                  let document = shownSceneDocument(path: path)
             else {
                 view.hideScene()
                 continue

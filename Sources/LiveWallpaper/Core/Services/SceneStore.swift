@@ -60,17 +60,7 @@ enum SceneStore {
         var results: [String: Result<SceneDocument, Error>] = [:]
         DispatchQueue.concurrentPerform(iterations: ordered.count) { index in
             let path = ordered[index]
-            let result = Result { try load(videoPath: path).map { loaded in
-                do {
-                    return try movingGeometryToFiles(loaded, videoPath: path)
-                } catch {
-                    // The scene still plays from the inline copy; only the memory saving is lost.
-                    AppLog.windowRefresh.error(
-                        "scene geometry not moved to files path=\(path, privacy: .public) error=\(error.localizedDescription, privacy: .public)"
-                    )
-                    return loaded
-                }
-            } }
+            let result = Result { try loadMovingGeometry(videoPath: path) }
             lock.withLock {
                 switch result {
                 case let .success(document?): results[path] = .success(document)
@@ -80,6 +70,20 @@ enum SceneStore {
             }
         }
         return results
+    }
+
+    static func loadMovingGeometry(videoPath path: String) throws -> SceneDocument? {
+        try load(videoPath: path).map { loaded in
+            do {
+                return try movingGeometryToFiles(loaded, videoPath: path)
+            } catch {
+                // The scene still plays from the inline copy; only the memory saving is lost.
+                AppLog.windowRefresh.error(
+                    "scene geometry not moved to files path=\(path, privacy: .public) error=\(error.localizedDescription, privacy: .public)"
+                )
+                return loaded
+            }
+        }
     }
 
     /// For a scene folder that is not a library scene (an author's source folder).

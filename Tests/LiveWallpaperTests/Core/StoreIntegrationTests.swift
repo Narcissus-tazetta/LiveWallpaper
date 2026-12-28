@@ -74,7 +74,7 @@ final class StoreIntegrationTests: XCTestCase {
         let recipient = WallpaperModel()
         defer {
             for model in [source, recipient] {
-                for path in model.sceneDocumentsByPath.keys {
+                for path in model.sceneDocumentsByPath.paths {
                     model.cancelSceneBake(path: path)
                 }
                 model.stopAllPlayers()

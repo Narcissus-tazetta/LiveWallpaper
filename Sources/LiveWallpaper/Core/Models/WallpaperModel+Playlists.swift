@@ -558,7 +558,7 @@ extension WallpaperModel {
         sceneVideosAwaitingScriptApproval.remove(trimmed)
         sceneComparisonSnapshots.removeValue(forKey: trimmed)
         sceneStaleVideoPaths.remove(trimmed)
-        sceneDocumentsByPath.removeValue(forKey: trimmed)
+        sceneDocumentsByPath.remove(trimmed)
         sceneHistories.removeValue(forKey: trimmed)
         cursorEffectsHistories.removeValue(forKey: trimmed)
         pruneScheduleRules(referencingVideoPath: trimmed)

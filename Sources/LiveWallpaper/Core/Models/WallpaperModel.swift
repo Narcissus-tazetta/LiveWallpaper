@@ -166,7 +166,7 @@ final class WallpaperModel: ObservableObject {
     var trailIdleWorkItem: DispatchWorkItem?
     /// Video path → the scene it was baked from (SceneStore). Paths without a scene
     /// are plain videos.
-    @Published var sceneDocumentsByPath: [String: SceneDocument] = [:]
+    @Published var sceneDocumentsByPath = SceneLibrary()
     /// Scenes whose baked video is being rewritten.
     @Published var scenesBaking: Set<String> = []
     /// 0...1 while an animated scene's loop is being written. Held in its own object: it changes

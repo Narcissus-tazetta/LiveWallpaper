@@ -4,7 +4,7 @@ extension SettingsView {
     /// The scene editor lives in its own window; this tab only opens it.
     var sceneEditorLauncherPanel: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if let path = fitEditor.resolvedVideoPath(), model.sceneDocumentsByPath[path] != nil {
+            if let path = fitEditor.resolvedVideoPath(), model.isScene(path: path) {
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 4) {
                         editorWallpaperPicker(path: path)

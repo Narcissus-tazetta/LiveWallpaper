@@ -32,7 +32,7 @@ extension SettingsView {
                 )
             }
 
-            if model.sceneDocumentsByPath[path] != nil {
+            if model.isScene(path: path) {
                 Text(model.localizedString("シーンの動画は、必要に応じて投稿用に圧縮します。手元の画質は変わりません。"))
                     .font(.caption)
                     .foregroundColor(.secondary)

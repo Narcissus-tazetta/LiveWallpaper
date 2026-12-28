@@ -111,7 +111,7 @@ extension AppDelegate {
     func refreshLiveScenePreviewMenu() {
         let canOpen = !wallpaperModel.isWebWallpaperActive
             && wallpaperModel.currentVideoPath
-            .map { wallpaperModel.sceneDocumentsByPath[$0] != nil } == true
+            .map(wallpaperModel.isScene(path:)) == true
         statusItem?.menu?.item(withTag: MenuTag.liveScenePreview)?
             .isEnabled = liveScenePreview != nil || canOpen
     }

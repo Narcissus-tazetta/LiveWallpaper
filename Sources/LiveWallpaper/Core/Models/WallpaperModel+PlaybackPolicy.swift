@@ -48,7 +48,7 @@ extension WallpaperModel {
     }
 
     var currentSceneRequiresRealTimePlayback: Bool {
-        currentVideoPath.flatMap { sceneDocumentsByPath[$0]?.requiresRealTimePlayback } ?? false
+        currentVideoPath.map(sceneDocumentsByPath.requiresRealTimePlayback) ?? false
     }
 
     func playbackEndBehavior() -> PlaybackEndBehavior {
