@@ -332,7 +332,7 @@ final class SceneRenderGraphTests: XCTestCase {
                 expected,
                 "frame \(frame)"
             )
-            pool.endFrame()
+            pool.endFrame(device: device)
         }
     }
 
@@ -356,6 +356,42 @@ final class SceneRenderGraphTests: XCTestCase {
                 "frame \(frame)"
             )
         }
+    }
+
+    func testTexturesOfDifferentSizesShareTheMemoryOfTheLargest() throws {
+        let device = try device()
+        let pool = SceneTexturePool()
+        func descriptor(_ side: Int) -> MTLTextureDescriptor {
+            let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+                pixelFormat: .rgba8Unorm, width: side, height: side, mipmapped: false
+            )
+            descriptor.usage = [.renderTarget, .shaderRead]
+            descriptor.storageMode = .private
+            return descriptor
+        }
+        func drawFrame(_ sides: [Int]) throws {
+            for side in sides {
+                try pool.release(XCTUnwrap(pool.acquire(descriptor(side), device: device)))
+            }
+            pool.endFrame(device: device)
+        }
+        for _ in 0 ..< 3 {
+            try drawFrame([1000, 1300, 700, 1100])
+        }
+        let largest = device.heapTextureSizeAndAlign(descriptor: descriptor(1300)).size
+        XCTAssertGreaterThanOrEqual(pool.heapSize, largest)
+        XCTAssertLessThan(pool.heapSize, largest * 3 / 2)
+        // A smaller need is only believed once it has lasted.
+        try drawFrame([100])
+        XCTAssertGreaterThanOrEqual(pool.heapSize, largest)
+        for _ in 0 ..< 600 {
+            try drawFrame([100])
+        }
+        XCTAssertLessThan(pool.heapSize, largest / 2)
+        for _ in 0 ..< 600 {
+            try drawFrame([])
+        }
+        XCTAssertEqual(pool.heapSize, 0)
     }
 
     func testAGraphThatHandsItsInputOnHasNoOutputToLend() throws {

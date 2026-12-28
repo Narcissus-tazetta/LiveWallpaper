@@ -10,14 +10,7 @@ extension SceneRenderer {
         input: SceneFrameInput,
         frame: SceneEvaluatedFrame?
     ) throws {
-        usedEffectScratchSizes.removeAll(keepingCapacity: true)
-        defer {
-            graphTexturePool.endFrame()
-            if effectScratchTargets.count != usedEffectScratchSizes.count {
-                effectScratchTargets = effectScratchTargets
-                    .filter { usedEffectScratchSizes.contains($0.key) }
-            }
-        }
+        defer { graphTexturePool.endFrame(device: device) }
         if frame == nil, document.scripts.contains(where: \.canRun), Thread.isMainThread {
             throw SceneScriptIssue(
                 scriptID: document.scripts.first!.id,

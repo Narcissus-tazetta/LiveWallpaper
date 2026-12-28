@@ -265,8 +265,6 @@ final class SceneRenderer {
     var maskTextures: [String: MTLTexture] = [:]
     var flowTextures: [String: MTLTexture] = [:]
     var effectLayerTargets: [UUID: MTLTexture] = [:]
-    var effectScratchTargets: [SIMD2<Int>: MTLTexture] = [:]
-    var usedEffectScratchSizes: Set<SIMD2<Int>> = []
     var captureTargets: [UUID: MTLTexture] = [:]
     var particleTargets: [UUID: MTLTexture] = [:]
     /// The texture UV box the sprites drawn into each particle target last covered; the

@@ -325,6 +325,13 @@ extension SceneRenderer {
             marker.strength = 0
             effects.append(marker)
         }
+        // What only the next step reads, given back once that step is encoded.
+        var lentSheet: MTLTexture?
+        var lentSource: MTLTexture?
+        defer {
+            lentSheet.map(graphTexturePool.release)
+            lentSource.map(graphTexturePool.release)
+        }
         if let graph = graphRenderers[layer.id] {
             var images = graphResources[layer.id]!
             // A puppet's effects (and their masks and flow maps) are authored on its texture sheet,
@@ -337,7 +344,7 @@ extension SceneRenderer {
             {
                 let width = max(Int((Float(atlas.width) * effectResolutionScale).rounded()), 16)
                 let height = max(Int((Float(atlas.height) * effectResolutionScale).rounded()), 16)
-                images[file] = try encodeEffects(
+                let sheet = try encodeEffects(
                     effects,
                     on: atlas,
                     layer: layer,
@@ -345,11 +352,16 @@ extension SceneRenderer {
                     height: height,
                     commandBuffer: commandBuffer,
                     input: input,
-                    canvasSource: canvasSource
+                    canvasSource: canvasSource,
+                    lendsResult: graph.drawsOutput
                 )
+                images[file] = sheet.texture
+                if sheet.isLent { lentSheet = sheet.texture }
                 effects = []
             }
             let picture = source
+            let lendsOutput = graph.canLendOutput && !effects.isEmpty && allDraw(effects)
+                && closingLoopFade(graph, frame: input) == nil
             source = try encodeClosingLoop(
                 graph,
                 id: layer.id,
@@ -369,9 +381,11 @@ extension SceneRenderer {
                     pointerPresses: input.pointerPresses,
                     parallax: input.parallax,
                     background: canvasSource ?? blackTexture,
+                    lendsOutput: lendsOutput,
                     commandBuffer: commandBuffer
                 )
             }
+            if lendsOutput { lentSource = source }
         }
         guard !effects.isEmpty else {
             return source
@@ -394,7 +408,7 @@ extension SceneRenderer {
             commandBuffer: commandBuffer,
             input: input,
             canvasSource: canvasSource
-        )
+        ).texture
     }
 
     /// How long a baked loop takes to fade a converted shader from its picture one loop
@@ -494,21 +508,35 @@ extension SceneRenderer {
             || source === mediaArtworkTextures[layer.id]
     }
 
-    /// Runs `effects` over `source` into targets of the given size.
+    /// Whether every effect draws a picture of its own. One that hands its input on would
+    /// make a texture already given back the layer's picture.
+    private func allDraw(_ effects: [SceneEffect]) -> Bool {
+        effects.allSatisfy { graphRenderers[$0.id]?.drawsOutput != false }
+    }
+
+    /// Runs `effects` over `source` into targets of the given size. With `lendsResult` the
+    /// result may be on loan from the pool, for the caller to release.
     private func encodeEffects(
         _ effects: [SceneEffect], on source: MTLTexture, layer: SceneLayer, width: Int, height: Int,
-        commandBuffer: MTLCommandBuffer, input: SceneFrameInput, canvasSource: MTLTexture?
-    ) throws -> MTLTexture {
+        commandBuffer: MTLCommandBuffer, input: SceneFrameInput, canvasSource: MTLTexture?,
+        lendsResult: Bool = false
+    ) throws -> (texture: MTLTexture, isLent: Bool) {
         let standardEffectCount = effects.filter { graphRenderers[$0.id] == nil }.count
-        let layerTarget = standardEffectCount > 0 ? try effectLayerTexture(
-            for: layer.id,
-            width: width,
-            height: height
-        ) : nil
-        let scratchTarget = standardEffectCount > 1 ? try effectScratchTexture(
-            width: width,
-            height: height
-        ) : nil
+        // The last standard effect draws into the layer target.
+        let endsInLayerTarget = effects.last.map { graphRenderers[$0.id] == nil } == true
+        let mayLend = allDraw(effects)
+        let lendsLayerTarget = mayLend && (lendsResult || !endsInLayerTarget)
+        let layerTarget = standardEffectCount == 0 ? nil : lendsLayerTarget
+            ? try lentEffectTexture(width: width, height: height)
+            : try effectLayerTexture(for: layer.id, width: width, height: height)
+        let scratchTarget = standardEffectCount > 1
+            ? try lentEffectTexture(width: width, height: height) : nil
+        defer {
+            scratchTarget.map(graphTexturePool.release)
+            if lendsLayerTarget, !endsInLayerTarget {
+                layerTarget.map(graphTexturePool.release)
+            }
+        }
 
         let phase = loopPhase(input.time)
         let aspect = Float(source.width) / Float(max(source.height, 1))
@@ -552,8 +580,9 @@ extension SceneRenderer {
                     currentVersion = kept.version
                     continue
                 }
-                let lendsOutput = graph.canLendOutput && drawnFrom == nil
-                    && index + 1 < effects.count && closingLoopFade(graph, frame: input) == nil
+                let lendsOutput = mayLend && graph.canLendOutput && drawnFrom == nil
+                    && (lendsResult || index + 1 < effects.count)
+                    && closingLoopFade(graph, frame: input) == nil
                 current = try encodeClosingLoop(
                     graph,
                     id: effect.id,
@@ -680,7 +709,7 @@ extension SceneRenderer {
             encoder.endEncoding()
             current = destination
         }
-        return current
+        return (current, lent != nil || (endsInLayerTarget && lendsLayerTarget))
     }
 
     /// What the puppet pass reads: element 0 holds the pin count in x, then one
@@ -735,21 +764,15 @@ extension SceneRenderer {
         return texture
     }
 
-    private func effectScratchTexture(width: Int, height: Int) throws -> MTLTexture {
-        let key = SIMD2(width, height)
-        usedEffectScratchSizes.insert(key)
-        if let existing = effectScratchTargets[key] {
-            return existing
-        }
+    private func lentEffectTexture(width: Int, height: Int) throws -> MTLTexture {
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(
             pixelFormat: .rgba8Unorm, width: width, height: height, mipmapped: false
         )
         descriptor.usage = [.renderTarget, .shaderRead]
         descriptor.storageMode = .private
-        guard let texture = device.makeTexture(descriptor: descriptor) else {
+        guard let texture = graphTexturePool.acquire(descriptor, device: device) else {
             throw RendererError.textureAllocationFailed
         }
-        effectScratchTargets[key] = texture
         return texture
     }
 
