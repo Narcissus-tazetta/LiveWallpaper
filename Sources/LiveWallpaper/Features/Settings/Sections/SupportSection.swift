@@ -56,7 +56,7 @@ extension SettingsView {
                 alert.messageText = model.localizedString("診断情報の書き出しに失敗しました")
                 alert.informativeText = error.localizedDescription
                 alert.alertStyle = .warning
-                alert.runModal()
+                alert.showFromRunLoop()
             }
         }
     }

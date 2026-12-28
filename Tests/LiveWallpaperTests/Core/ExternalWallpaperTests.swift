@@ -371,6 +371,33 @@ final class ExternalWallpaperTests: XCTestCase {
         XCTAssertTrue(SceneStore.hasScene(videoPath: wallpaper.path))
     }
 
+    func testOfferedScenesArePreparedOneAtATimeWithTheChosenOneFirst() async throws {
+        let wallpapers = try (0 ..< 4).map { _ in try offeredScene() }
+        let model = WallpaperModel()
+        model.updateExternalWallpapers(wallpapers)
+        let chosen = wallpapers[3]
+        model.showExternalWallpaper(id: chosen.id)
+
+        var mostAtOnce = 0
+        var readyOrder: [String] = []
+        let deadline = Date().addingTimeInterval(60)
+        while readyOrder.count < wallpapers.count, Date() < deadline {
+            mostAtOnce = max(
+                mostAtOnce,
+                model.externalScenePreparations.values.filter { $0.task != nil }.count
+            )
+            for id in model.readyExternalScenes.keys where !readyOrder.contains(id) {
+                readyOrder.append(id)
+            }
+            try await Task.sleep(nanoseconds: 1_000_000)
+        }
+        // The first was already under way when the fourth was chosen.
+        XCTAssertEqual(readyOrder, [0, 3, 1, 2].map { wallpapers[$0].id })
+        XCTAssertEqual(mostAtOnce, 1)
+        XCTAssertEqual(model.activeExternalWallpaperID, chosen.id)
+        model.updateExternalWallpapers([])
+    }
+
     func testOnlyLongUnusedBakedScenesAreRemoved() throws {
         let manager = FileManager.default
         let day: TimeInterval = 24 * 60 * 60

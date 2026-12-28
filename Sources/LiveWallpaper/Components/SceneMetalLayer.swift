@@ -93,10 +93,28 @@ final class SceneMetalLayer: CAMetalLayer {
     }
 
     private var storage: SceneScriptStorage.Session?
-    private struct PendingBuild {
-        let id = UUID()
+    /// Dropping it (another scene chosen, the layer cleared or gone) stops the build: a large
+    /// scene would otherwise go on loading for seconds, over 1 GB of it, beside the next one.
+    private final class PendingBuild {
         let videoPath: String
         let document: SceneDocument
+        let task: Task<Result<SceneRenderer, Error>, Never>
+
+        init(videoPath: String, document: SceneDocument) {
+            self.videoPath = videoPath
+            self.document = document
+            task = Task.detached(priority: .userInitiated) {
+                Result {
+                    try SceneRenderer(
+                        document: document, videoPath: videoPath, stopsWhenCancelled: true
+                    )
+                }
+            }
+        }
+
+        deinit {
+            task.cancel()
+        }
     }
 
     /// A renderer being built off the main thread, until `buildRenderer` hands it over.
@@ -240,11 +258,9 @@ final class SceneMetalLayer: CAMetalLayer {
         }
         let build = PendingBuild(videoPath: videoPath, document: document)
         pendingBuild = build
-        Task { [weak self] in
-            let result = await Task.detached(priority: .userInitiated) {
-                Result { try SceneRenderer(document: document, videoPath: videoPath) }
-            }.value
-            guard let self, pendingBuild?.id == build.id else { return }
+        Task { [weak self, weak build, task = build.task] in
+            let result = await task.value
+            guard let self, let build, pendingBuild === build else { return }
             pendingBuild = nil
             completion(result)
         }

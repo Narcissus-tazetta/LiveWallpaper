@@ -350,7 +350,9 @@ final class SceneRenderer {
         pipeline.queue
     }
 
-    init(document: SceneDocument, videoPath: String) throws {
+    /// - Parameter stopsWhenCancelled: throws CancellationError soon after the current task is
+    ///   cancelled, rather than loading the rest of a scene nobody waits for.
+    init(document: SceneDocument, videoPath: String, stopsWhenCancelled: Bool = false) throws {
         pipeline = try Self.makePipeline()
         self.document = document
         self.videoPath = videoPath
@@ -375,7 +377,7 @@ final class SceneRenderer {
             pixelFormat: .rgba8Unorm,
             bytes: [128, 128, 0, 255]
         )
-        try loadTextures()
+        try loadTextures(stopsWhenCancelled: stopsWhenCancelled)
     }
 
     func update(document: SceneDocument) throws {
@@ -646,7 +648,10 @@ final class SceneRenderer {
         $0?.draw.textures.contains { $0.source == SceneModelRenderer.mipHistorySource } ?? false
     }
 
-    private func loadTextures() throws {
+    private func loadTextures(stopsWhenCancelled: Bool = false) throws {
+        func checkCancellation() throws {
+            if stopsWhenCancelled { try Task.checkCancellation() }
+        }
         if rigs?.skeletons != document.rigs {
             rigs = try SceneSkeletonRegistry(document.rigs)
             graphRenderers.removeAll()
@@ -672,9 +677,11 @@ final class SceneRenderer {
         // The cache is weak: these references keep the pictures until each user below has its own.
         let decodedAhead = Self.decodeAhead(
             imagesToDecode(spriteFiles: spriteFiles, normalFiles: normalFiles),
-            device: device
+            device: device,
+            stopsWhenCancelled: stopsWhenCancelled
         )
         defer { withExtendedLifetime(decodedAhead) {} }
+        try checkCancellation()
         for file in spriteFiles where particleTextures[file] == nil {
             // Normal maps are opaque data; sprites keep their soft edge.
             let alpha: ImageAlpha = normalFiles.contains(file) ? .straightDropped : .straightKept
@@ -742,6 +749,7 @@ final class SceneRenderer {
         // A reload may bring new pixels under the same textures or values.
         unchangedGraphOutputs.removeAll()
         for (id, graph) in graphs where graphRenderers[id]?.graph != graph {
+            try checkCancellation()
             graphRenderers[id] = try SceneRenderGraphRenderer(
                 graph: graph,
                 device: device,
@@ -821,6 +829,7 @@ final class SceneRenderer {
         staticShapes = staticShapes.filter { modelLayerIDs.contains($0.key) }
         importedShapes = importedShapes.filter { importedMaterials[$0.key] != nil }
         for layer in modelLayers where layer.modelPlacement != nil {
+            try checkCancellation()
             let parts = [layer.model!] + (layer.modelParts ?? [])
             let materials = importedMaterials[layer.id]!
             if let skeleton = layer.model!.skeleton, document.rigs[skeleton] == nil {

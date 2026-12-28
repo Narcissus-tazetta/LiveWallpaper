@@ -348,9 +348,10 @@ extension WallpaperModel {
             if canReuseBakedScene(wallpaper) {
                 reuseBakedScene(wallpaper)
             } else {
-                prepareExternalScene(wallpaper)
+                queueExternalScenePreparation(wallpaper)
             }
         }
+        prepareNextExternalScene()
     }
 
     private func canReuseBakedScene(_ wallpaper: ExternalWallpaper) -> Bool {
@@ -377,7 +378,7 @@ extension WallpaperModel {
         guard let revision = wallpaper.sceneRevision,
               let document = try? SceneStore.load(videoPath: wallpaper.path)
         else {
-            prepareExternalScene(wallpaper)
+            queueExternalScenePreparation(wallpaper)
             return
         }
         registerImportedScene(document, path: wallpaper.path)
@@ -400,14 +401,46 @@ extension WallpaperModel {
         }
     }
 
-    private func prepareExternalScene(_ wallpaper: ExternalWallpaper) {
-        guard let folder = wallpaper.sceneFolderPath, let revision = wallpaper.sceneRevision else {
+    private func queueExternalScenePreparation(_ wallpaper: ExternalWallpaper) {
+        guard wallpaper.sceneFolderPath != nil, let revision = wallpaper.sceneRevision else {
             return
         }
+        externalScenePreparations[wallpaper.id] = (revision, nil)
+        objectWillChange.send()
+    }
+
+    private func prepareNextExternalScene() {
+        guard !isExternalScenePreparationRunning else { return }
+        let waiting = externalWallpapers.filter {
+            externalScenePreparations[$0.id].map { $0.task == nil } ?? false
+        }
+        // The one the user is waiting to see goes first.
+        guard let next = waiting.first(where: { $0.id == pendingShowExternalWallpaperID })
+            ?? waiting.first,
+            let folder = next.sceneFolderPath, let revision = next.sceneRevision
+        else {
+            return
+        }
+        isExternalScenePreparationRunning = true
+        let preparation = prepareExternalScene(next, folder: folder, revision: revision)
+        externalScenePreparations[next.id] = (revision, preparation)
+        Task { @MainActor [weak self] in
+            // A cancelled one still holds its textures until it returns.
+            await preparation.value
+            self?.isExternalScenePreparationRunning = false
+            self?.prepareNextExternalScene()
+        }
+    }
+
+    private func prepareExternalScene(
+        _ wallpaper: ExternalWallpaper,
+        folder: String,
+        revision: Date
+    ) -> Task<Void, Never> {
         let id = wallpaper.id
         let videoPath = wallpaper.path
         let cleanup = externalSceneCleanups[id]
-        let task = Task { @MainActor [weak self] in
+        return Task { @MainActor [weak self] in
             await cleanup?.value
             do {
                 try Task.checkCancellation()
@@ -504,8 +537,6 @@ extension WallpaperModel {
             self?.externalScenePreparations.removeValue(forKey: id)
             self?.objectWillChange.send()
         }
-        externalScenePreparations[id] = (revision, task)
-        objectWillChange.send()
     }
 
     private func discardExternalScene(id: String) {

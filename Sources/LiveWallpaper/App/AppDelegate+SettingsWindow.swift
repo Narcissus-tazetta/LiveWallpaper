@@ -7,14 +7,13 @@ extension AppDelegate {
     private static let settingsWindowFrameAutosaveName = "SettingsWindow780"
 
     func setupSettingsWindow() {
-        let root = SettingsRootView(model: wallpaperModel).environment(
-            \.locale,
-            wallpaperModel.appLocale
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 780, height: 540),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: true
         )
-        let hosting = NSHostingController(rootView: root)
-        let window = NSWindow(contentViewController: hosting)
         window.title = localized("Live Wallpaper 設定")
-        window.styleMask.insert(.resizable)
         // Lets the icon tab bar read as part of the titlebar, like a toolbar.
         window.titlebarAppearsTransparent = true
         window.titlebarSeparatorStyle = .none
@@ -40,7 +39,10 @@ extension AppDelegate {
                 self.wallpaperModel.bakeAllScenesNowIfPending()
             }
         }
-        settingsWindowController = NSWindowController(window: window)
+        settingsWindowController = SettingsWindowController(window: window) { [weak self] in
+            guard let self else { return NSViewController() }
+            return makeSettingsContent()
+        }
         // A press or release marks the edges of one gesture; edits between them (a
         // slider drag, a held arrow key) become a single scene undo step. Menu
         // tracking swallows mouse-ups, so presses count too.
@@ -124,15 +126,22 @@ extension AppDelegate {
         NotificationCenter.default.addObserver(
             self, selector: #selector(openReleasePage), name: .openReleasePage, object: nil
         )
+    }
+
+    private func makeSettingsContent() -> NSViewController {
+        let hosting = NSHostingController(rootView: settingsRootView())
         wallpaperModel.$appLanguage
             .receive(on: DispatchQueue.main)
             .sink { [weak hosting, weak self] _ in
-                guard let hosting else { return }
-                guard let self else { return }
-                hosting.rootView = SettingsRootView(model: wallpaperModel)
-                    .environment(\.locale, wallpaperModel.appLocale)
+                guard let hosting, let self else { return }
+                hosting.rootView = settingsRootView()
             }
             .store(in: &cancellables)
+        return hosting
+    }
+
+    private func settingsRootView() -> some View {
+        SettingsRootView(model: wallpaperModel).environment(\.locale, wallpaperModel.appLocale)
     }
 
     /// The settings or scene editor window, when it is key: the windows that ⌘W and ⌘Q close.
