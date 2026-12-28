@@ -73,6 +73,8 @@ final class SceneRenderGraphRenderer {
     private let transientTargets: [SceneRenderGraph.Target]
     /// Whether the output too starts each frame overwritten, so `encode` can lend it.
     let canLendOutput: Bool
+    /// false for a graph that hands its input or an image on as it is.
+    let drawsOutput: Bool
     /// Targets whose content the next frame may read.
     private let historyTargets: [SceneRenderGraph.Target]
     private let rigs: SceneSkeletonRegistry
@@ -149,6 +151,7 @@ final class SceneRenderGraphRenderer {
         transientTargets = graph.targets.filter { transient.contains($0.name) }
         let canLendOutput = pool != nil && graph.overwritesOutput
         self.canLendOutput = canLendOutput
+        drawsOutput = graph.targets.contains { $0.name == graph.output }
         historyTargets = graph.targets.filter {
             !transient.contains($0.name) && !(canLendOutput && $0.name == graph.output)
         }
@@ -1248,48 +1251,109 @@ final class SceneRenderGraphRenderer {
     }
 }
 
-/// Render targets lent for the length of one graph encode. Metal tracks hazards between
-/// encoders, so a texture written by one graph can be handed to the next in command order.
+/// Render targets lent while part of a layer is encoded; their content is undefined at
+/// first. They share the memory of one heap, sized to what the frames so far needed at
+/// once: nearly every layer has a size of its own, so whole textures rarely fit another.
+/// Metal tracks hazards on the whole heap, which keeps two users of the same memory in
+/// command order, across frames too.
 final class SceneTexturePool {
-    private struct Key: Hashable {
-        var width: Int
-        var height: Int
-        var format: MTLPixelFormat
+    /// Frames after which a heap grown for a passing need is measured anew.
+    private static let framesPerMeasure = 240
+    private static let spareSize = 32 << 20
+
+    private struct Usage {
+        var current = 0
+        var peak = 0
+
+        mutating func add(_ bytes: Int) {
+            current += bytes
+            peak = max(peak, current)
+        }
     }
 
-    private var free: [Key: [MTLTexture]] = [:]
-    private var outstanding: [Key: Int] = [:]
-    private var peak: [Key: Int] = [:]
+    private var heap: MTLHeap?
+    /// What does not fit the heap goes here until the frame ends and the heap is resized.
+    private var spares: [MTLHeap] = []
+    private var lent: [ObjectIdentifier: (bytes: Int, isSpare: Bool)] = [:]
+    private var total = Usage()
+    private var spare = Usage()
+    private var measuredPeak = 0
+    private var measuredFrames = 0
+
+    var heapSize: Int {
+        heap?.size ?? 0
+    }
 
     func acquire(_ descriptor: MTLTextureDescriptor, device: MTLDevice) -> MTLTexture? {
-        let key = Key(
-            width: descriptor.width,
-            height: descriptor.height,
-            format: descriptor.pixelFormat
-        )
-        let count = (outstanding[key] ?? 0) + 1
-        outstanding[key] = count
-        peak[key] = max(peak[key] ?? 0, count)
-        if let texture = free[key]?.popLast() {
-            return texture
+        let need = device.heapTextureSizeAndAlign(descriptor: descriptor)
+        let bytes = (need.size + need.align - 1) / need.align * need.align
+        var texture = heap?.makeTexture(descriptor: descriptor)
+        let isSpare = texture == nil
+        if isSpare {
+            texture = spareTexture(descriptor, bytes: bytes, device: device)
         }
-        return device.makeTexture(descriptor: descriptor)
+        guard let texture else { return nil }
+        lent[ObjectIdentifier(texture)] = (bytes, isSpare)
+        total.add(bytes)
+        if isSpare { spare.add(bytes) }
+        return texture
+    }
+
+    private func spareTexture(
+        _ descriptor: MTLTextureDescriptor,
+        bytes: Int,
+        device: MTLDevice
+    ) -> MTLTexture? {
+        for heap in spares {
+            if let texture = heap.makeTexture(descriptor: descriptor) { return texture }
+        }
+        guard let heap = Self.makeHeap(size: max(bytes, Self.spareSize), device) else {
+            return nil
+        }
+        spares.append(heap)
+        return heap.makeTexture(descriptor: descriptor)
     }
 
     func release(_ texture: MTLTexture) {
-        let key = Key(width: texture.width, height: texture.height, format: texture.pixelFormat)
-        outstanding[key, default: 1] -= 1
-        free[key, default: []].append(texture)
+        guard let (bytes, isSpare) = lent.removeValue(forKey: ObjectIdentifier(texture)) else {
+            return
+        }
+        total.current -= bytes
+        if isSpare { spare.current -= bytes }
+        texture.makeAliasable()
     }
 
-    /// Keeps only as many textures as the frame just encoded needed at once, so sizes and
-    /// counts that a changed scene or screen no longer asks for are freed.
-    func endFrame() {
-        free = free.reduce(into: [:]) { result, entry in
-            let kept = Array(entry.value.prefix(peak[entry.key] ?? 0))
-            if !kept.isEmpty { result[entry.key] = kept }
+    /// Fits the heap to the frames encoded. Frames still being drawn keep the old one alive.
+    func endFrame(device: MTLDevice) {
+        measuredPeak = max(measuredPeak, total.peak)
+        measuredFrames += 1
+        if spare.peak > 0 {
+            // Within the size already, gaps between textures of different sizes took the rest.
+            let gaps = total.peak > heapSize ? 0 : heapSize + spare.peak
+            resize(to: max(measuredPeak, gaps), device)
+        } else if measuredFrames >= Self.framesPerMeasure {
+            if measuredPeak < heapSize / 2 { resize(to: measuredPeak, device) }
+            measuredPeak = 0
+            measuredFrames = 0
         }
-        peak.removeAll(keepingCapacity: true)
+        spares.removeAll()
+        // A frame that failed midway may not have given everything back.
+        lent.removeAll(keepingCapacity: true)
+        total = Usage()
+        spare = Usage()
+    }
+
+    private func resize(to size: Int, _ device: MTLDevice) {
+        heap = nil
+        if size > 0 { heap = Self.makeHeap(size: size, device) }
+    }
+
+    private static func makeHeap(size: Int, _ device: MTLDevice) -> MTLHeap? {
+        let descriptor = MTLHeapDescriptor()
+        descriptor.size = size
+        descriptor.storageMode = .private
+        descriptor.hazardTrackingMode = .tracked
+        return device.makeHeap(descriptor: descriptor)
     }
 }
 

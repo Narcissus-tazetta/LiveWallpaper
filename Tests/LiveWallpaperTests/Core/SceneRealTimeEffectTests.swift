@@ -57,7 +57,13 @@ final class SceneRealTimeEffectTests: XCTestCase {
     ) throws -> [UInt8] {
         var layer = SceneLayer(name: "picture", imageFile: file)
         layer.effects = effect.map { [$0] } ?? []
-        var scene = SceneDocument(canvasWidth: size, canvasHeight: size, layers: [layer])
+        return try frame([layer], time: time, realTime: realTime, shake: shake)
+    }
+
+    private func frame(
+        _ layers: [SceneLayer], time: Double, realTime: Bool, shake: SceneCameraShake? = nil
+    ) throws -> [UInt8] {
+        var scene = SceneDocument(canvasWidth: size, canvasHeight: size, layers: layers)
         scene.loopSeconds = 60
         scene.cameraShake = shake
         let renderer = try SceneRenderer(document: scene, videoPath: video.path)
@@ -528,6 +534,25 @@ final class SceneRealTimeEffectTests: XCTestCase {
             )], output: "work"
         )
         return effect
+    }
+
+    /// The effects of the layer above draw into whatever memory the layer below gave back.
+    func testAnEffectThatHandsItsInputOnKeepsThePictureBeforeIt() throws {
+        let file = try writeGradient()
+        var handsOn = SceneEffect(kind: .shader)
+        handsOn.renderGraph = SceneRenderGraph(targets: [], passes: [], output: "input")
+        func scene(_ effects: [SceneEffect]) throws -> [UInt8] {
+            var below = SceneLayer(name: "below", imageFile: file)
+            below.effects = effects
+            var above = SceneLayer(name: "above", imageFile: file)
+            above.effects = [SceneEffect(kind: .pulse), SceneEffect(kind: .pulse), handsOn]
+            above.opacity = 0.5
+            return try frame([below, above], time: 1, realTime: true)
+        }
+        let shader = sawtoothShader()
+        let still = SceneEffect(kind: .pulse)
+        XCTAssertEqual(try scene([shader, handsOn]), try scene([shader]))
+        XCTAssertEqual(try scene([still, still, handsOn]), try scene([still, still]))
     }
 
     func testABakedLoopFadesAConvertedShaderIntoItsStart() throws {
