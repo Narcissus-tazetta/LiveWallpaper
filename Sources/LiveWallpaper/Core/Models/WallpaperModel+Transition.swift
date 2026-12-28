@@ -493,7 +493,7 @@ extension WallpaperModel {
                     if let webView = overlay.content as? WebPlayerView {
                         webView.tearDown()
                     } else if let playerView = overlay.content as? PlayerView {
-                        playerView.player = nil
+                        playerView.retire()
                     }
                     overlay.window.contentView = nil
                     overlay.window.close()

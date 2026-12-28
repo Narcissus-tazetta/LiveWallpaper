@@ -322,7 +322,7 @@ extension WallpaperModel {
             window.setFrame(screen.frame, display: true)
         }
         if window.contentView !== webView {
-            (window.contentView as? PlayerView)?.hideScene()
+            (window.contentView as? PlayerView)?.retire()
             window.contentView = webView
         }
         return webView
@@ -367,9 +367,8 @@ extension WallpaperModel {
     private func prepareWindowForRetire(_ window: NSWindow) {
         displayIDByWindow.removeValue(forKey: ObjectIdentifier(window))
         if let playerView = window.contentView as? PlayerView {
-            playerView.hideScene()
             presentationCacheByPlayerView.removeValue(forKey: ObjectIdentifier(playerView))
-            playerView.player = nil
+            playerView.retire()
         } else if let webView = window.contentView as? WebPlayerView {
             webView.tearDown()
         }

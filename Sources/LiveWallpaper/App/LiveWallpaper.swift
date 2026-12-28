@@ -4,8 +4,11 @@ import AppKit
 struct LiveWallpaperApp {
     static func main() {
         let app = NSApplication.shared
-        let delegate = AppDelegate()
+        // Creating the delegate opens the wallpaper windows. Without a pool of its own, whatever
+        // that autoreleases, the first wallpaper views included, stays until the app quits.
+        let delegate = autoreleasepool { AppDelegate() }
         app.delegate = delegate
-        app.run()
+        // The application does not retain its delegate.
+        withExtendedLifetime(delegate) { app.run() }
     }
 }
