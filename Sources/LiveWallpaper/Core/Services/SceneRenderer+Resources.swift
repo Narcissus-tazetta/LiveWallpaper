@@ -152,7 +152,11 @@ extension SceneRenderer {
 
     /// Decodes on several threads. A picture that fails is left to `loadTextures`, which
     /// reports the error.
-    static func decodeAhead(_ requests: Set<ImageRequest>, device: MTLDevice) -> [MTLTexture] {
+    static func decodeAhead(
+        _ requests: Set<ImageRequest>,
+        device: MTLDevice,
+        stopsWhenCancelled: Bool = false
+    ) -> [MTLTexture] {
         guard requests.count > 1 else { return [] }
         // Largest first, so no thread is left alone with a big one at the end.
         let ordered = requests.map { request in
@@ -164,30 +168,33 @@ extension SceneRenderer {
         var textures: [MTLTexture] = []
         // Each decode holds up to three full copies of its picture for a moment.
         let threads = min(ordered.count, decodeThreads)
-        DispatchQueue.concurrentPerform(iterations: threads) { _ in
-            while true {
-                let index = lock.withLock {
-                    defer { next += 1 }
-                    return next
-                }
-                guard index < ordered.count else { return }
-                let request = ordered[index]
-                autoreleasepool {
-                    // The same picture under two names decodes once.
-                    guard let digest = try? contentDigest(of: request.url),
-                          lock.withLock({ claimed.insert(request.variant + digest).inserted }),
-                          let texture = try? cachedTexture(
-                              url: request.url,
-                              variant: request.variant,
-                              decode: { url in
-                                  guard let alpha = request.alpha else {
-                                      return try decodeMask(url: url, device: device)
+        // Task.isCancelled sees no task on the other threads.
+        withUnsafeCurrentTask { task in
+            DispatchQueue.concurrentPerform(iterations: threads) { _ in
+                while !(stopsWhenCancelled && task?.isCancelled == true) {
+                    let index = lock.withLock {
+                        defer { next += 1 }
+                        return next
+                    }
+                    guard index < ordered.count else { return }
+                    let request = ordered[index]
+                    autoreleasepool {
+                        // The same picture under two names decodes once.
+                        guard let digest = try? contentDigest(of: request.url),
+                              lock.withLock({ claimed.insert(request.variant + digest).inserted }),
+                              let texture = try? cachedTexture(
+                                  url: request.url,
+                                  variant: request.variant,
+                                  decode: { url in
+                                      guard let alpha = request.alpha else {
+                                          return try decodeMask(url: url, device: device)
+                                      }
+                                      return try decodeRGBA(url: url, device: device, alpha: alpha)
                                   }
-                                  return try decodeRGBA(url: url, device: device, alpha: alpha)
-                              }
-                          )
-                    else { return }
-                    lock.withLock { textures.append(texture) }
+                              )
+                        else { return }
+                        lock.withLock { textures.append(texture) }
+                    }
                 }
             }
         }
