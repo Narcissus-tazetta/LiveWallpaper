@@ -33,7 +33,8 @@ extension WallpaperModel {
             .sink { [weak self] _ in
                 MainActor.assumeIsolated {
                     guard let self,
-                          self.sceneDocumentsByPath.values.contains(where: \.soundsNeedScripts)
+                          self.sceneDocumentsByPath.loaded.values
+                          .contains(where: \.soundsNeedScripts)
                     else { return }
                     self.refreshSceneHosts()
                 }
@@ -124,7 +125,7 @@ extension WallpaperModel {
 
     func syncSceneSound() {
         guard !isWebWallpaperActive, let path = currentVideoPath,
-              let document = sceneDocumentsByPath[path], !document.sounds.isEmpty
+              let document = shownSceneDocument(path: path), !document.sounds.isEmpty
         else {
             sceneSoundPlayer.stop()
             return

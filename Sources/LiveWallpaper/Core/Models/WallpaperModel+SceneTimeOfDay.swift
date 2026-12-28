@@ -45,7 +45,7 @@ extension WallpaperModel {
     func updateSceneTimesOfDay() {
         let now = Date()
         var changed = false
-        for (path, document) in sceneDocumentsByPath where document.usesTimeOfDay {
+        for (path, document) in sceneDocumentsByPath.loaded where document.usesTimeOfDay {
             let current = document.timeOfDay(at: now)
             let baked = bakedTimeOfDay(path: path, document: document)
             guard baked != current else {
@@ -76,7 +76,7 @@ extension WallpaperModel {
     func scheduleNextSceneTimeOfDayUpdate(after date: Date) {
         sceneTimeOfDayTimer?.invalidate()
         sceneTimeOfDayTimer = nil
-        let next = sceneDocumentsByPath.values
+        let next = sceneDocumentsByPath.loaded.values
             .filter(\.usesTimeOfDay)
             .compactMap { $0.nextTimeOfDayChange(after: date) }
             .min()

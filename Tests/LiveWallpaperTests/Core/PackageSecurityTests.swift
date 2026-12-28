@@ -331,7 +331,7 @@ final class PackageSecurityTests: XCTestCase {
         do {
             try await PackageImporter().importPackage(from: zipURL, into: model)
             // Note: Broken scene doesn't fail entire package, but scene must not be imported
-            XCTAssertNil(model.sceneDocumentsByPath.first { $0.key.contains("scene-video") })
+            XCTAssertNil(model.sceneDocumentsByPath.paths.first { $0.contains("scene-video") })
         } catch {
             // Also acceptable if package rejected
         }

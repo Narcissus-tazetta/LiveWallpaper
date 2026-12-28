@@ -548,7 +548,7 @@ extension WallpaperModel {
         readyExternalScenes.removeValue(forKey: id)
         failedExternalScenes.removeValue(forKey: id)
         let videoPath = ExternalWallpaperProviderMonitor.bakedScenePath(forID: id)
-        sceneDocumentsByPath.removeValue(forKey: videoPath)
+        sceneDocumentsByPath.remove(videoPath)
         sceneBakedTimesOfDay.removeValue(forKey: videoPath)
         sceneBakeProgress.removeValue(forKey: videoPath)
         let folder = URL(fileURLWithPath: videoPath).deletingLastPathComponent()

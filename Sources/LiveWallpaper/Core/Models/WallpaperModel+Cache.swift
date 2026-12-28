@@ -27,7 +27,7 @@ extension WallpaperModel {
             currentDomain: Bundle.main.bundleIdentifier ?? ProcessInfo.processInfo.processName
         )
 
-        for path in sceneDocumentsByPath.keys {
+        for path in sceneDocumentsByPath.paths {
             cancelSceneBake(path: path)
             discardSceneSave(path: path)
         }

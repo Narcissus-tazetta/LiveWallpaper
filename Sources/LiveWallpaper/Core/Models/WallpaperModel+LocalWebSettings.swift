@@ -79,8 +79,8 @@ extension WallpaperModel {
     }
 
     func hasAuthorSettings(forPath path: String) -> Bool {
-        if let properties = sceneDocumentsByPath[path]?.properties {
-            return !properties.isEmpty
+        if let hasProperties = sceneDocumentsByPath.hasProperties(path) {
+            return hasProperties
         }
         let propURL = SceneStore.folderURL(forVideoPath: path)
             .appendingPathComponent("properties.json")
