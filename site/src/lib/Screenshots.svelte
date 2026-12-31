@@ -6,9 +6,9 @@
 
     // The scene editor is its own, larger window, so it gets more room than the settings window.
     const sizes: Record<string, { width: number; height: number }> = {
-        library: { width: 1560, height: 1144 },
+        library: { width: 1560, height: 1250 },
         edit: { width: 1560, height: 1144 },
-        scene: { width: 2000, height: 1331 },
+        scene: { width: 2000, height: 1286 },
     };
 
     let selected = $state(0);
@@ -40,7 +40,7 @@
                 alt="{t.screens.title}: {item.label}"
                 class:wide={item.id === "scene"}
                 width={sizes[item.id].width}
-                height={sizes[item.id].height}
+                height={item.id === "scene" && t.lang === "ja" ? 1283 : sizes[item.id].height}
                 loading="lazy"
             />
             <p>{item.caption}</p>
